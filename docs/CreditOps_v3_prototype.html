@@ -1447,15 +1447,48 @@
             50% { opacity: 0.5; }
         }
 
-        /* Connection-lost "radar ping" animation — concentric rings expand
-           and fade outward from a static center icon, staggered so a new
-           ring launches before the previous one fully fades (classic radar
-           sweep). Pure CSS here for the prototype; see the companion
-           animation prompt doc for the native Android build spec. */
-        @keyframes radarPing {
-            0%   { transform: scale(0.4); opacity: 0.55; }
-            70%  { opacity: 0.12; }
-            100% { transform: scale(1.9); opacity: 0; }
+        /* Connection-lost "robot plugs itself in" animation — a full robot
+           (legs + two arms) has one rigid telescoping arm that pistons
+           straight out toward a wall socket. The prongs are a separate,
+           lower-paint-order element than the socket's face-plate (which has
+           real cut-out holes via an SVG mask), so the prongs visually slide
+           BEHIND the plate and disappear into the holes on insertion, while
+           the plug head/hand/rod always paint above the plate and stop
+           flush at its face — this reads as an actual insertion rather than
+           a shape sliding past another shape. A spark burst is pinned to
+           the socket face and timed to the exact moments of contact (short
+           flash) and yank (bigger flash). Pure CSS/SVG for the prototype;
+           see the companion animation prompt doc for the native Android
+           build spec. */
+        @keyframes plugThrust {
+            0%, 10%   { transform: translateX(0); }
+            24%       { transform: translateX(30px); }
+            29%       { transform: translateX(24px); }
+            34%, 58%  { transform: translateX(26px); }
+            66%       { transform: translateX(-6px); }
+            72%       { transform: translateX(2px); }
+            78%, 100% { transform: translateX(0); }
+        }
+        @keyframes socketShake {
+            0%, 63%   { transform: translateX(0); }
+            67%       { transform: translateX(3px); }
+            71%       { transform: translateX(-3px); }
+            75%, 100% { transform: translateX(0); }
+        }
+        @keyframes plugSparkFlash {
+            0%, 21%   { opacity: 0; transform: scale(0.3) rotate(0deg); }
+            25%       { opacity: 1; transform: scale(1.3) rotate(15deg); }
+            31%, 63%  { opacity: 0; transform: scale(0.5) rotate(25deg); }
+            67%       { opacity: 1; transform: scale(1.7) rotate(-20deg); }
+            74%, 100% { opacity: 0; transform: scale(0.4) rotate(-35deg); }
+        }
+        @keyframes legShuffle {
+            0%, 40%, 100% { transform: translateY(0) rotate(0deg); }
+            20%           { transform: translateY(-3px) rotate(-3deg); }
+        }
+        @keyframes armWiggle {
+            0%, 100% { transform: rotate(-4deg); }
+            50%      { transform: rotate(5deg); }
         }
         @keyframes iconFloat {
             0%, 100% { transform: translateY(0); }
@@ -1466,41 +1499,36 @@
             50%      { opacity: 1; }
             100%     { opacity: 0.2; }
         }
+        /* Mascot-specific motion for the dramatized Connection Lost scene */
+        @keyframes wobbleShake {
+            0%, 100% { transform: rotate(-2deg); }
+            50%      { transform: rotate(2deg); }
+        }
+        @keyframes sparkFlicker {
+            0%, 100% { opacity: 1; }
+            45%      { opacity: 0.15; }
+            55%      { opacity: 1; }
+        }
         .connection-pulse {
             position: relative;
-            width: 120px;
-            height: 120px;
+            width: 220px;
+            height: 156px;
             display: flex;
             align-items: center;
             justify-content: center;
-            margin: 20px auto 20px;
+            margin: 12px auto 16px;
         }
-        .connection-pulse .ring {
-            position: absolute;
-            width: 88px;
-            height: 88px;
-            border-radius: 50%;
-            border: 2px solid var(--md-error);
-            animation: radarPing 2.4s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+        .connection-lost-mascot { animation: wobbleShake 2.6s ease-in-out infinite, iconFloat 2.8s ease-in-out infinite; transform-origin: 40% 55%; }
+        .connection-lost-mascot .spark { animation: sparkFlicker 1s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+        .connection-lost-mascot .leg-left { animation: legShuffle 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: top center; }
+        .connection-lost-mascot .leg-right { animation: legShuffle 1.6s ease-in-out infinite 0.8s; transform-box: fill-box; transform-origin: top center; }
+        .connection-lost-mascot .arm-left { animation: armWiggle 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: 90% 30%; }
+        .connection-lost-mascot .plug-thrust-back,
+        .connection-lost-mascot .plug-thrust-front {
+            animation: plugThrust 3.6s ease-in-out infinite;
         }
-        .connection-pulse .ring:nth-child(2) { animation-delay: 0.8s; }
-        .connection-pulse .ring:nth-child(3) { animation-delay: 1.6s; }
-        .connection-pulse .core {
-            position: relative;
-            z-index: 2;
-            width: 72px;
-            height: 72px;
-            border-radius: 50%;
-            background: var(--md-error-container);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            animation: iconFloat 2.8s ease-in-out infinite;
-        }
-        .connection-pulse .core .material-symbols-outlined {
-            font-size: 34px;
-            color: var(--md-error);
-        }
+        .connection-lost-mascot .socket-plate { animation: socketShake 3.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+        .connection-lost-mascot .plug-spark { animation: plugSparkFlash 3.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
         .searching-dots span {
             display: inline-block;
             animation: dotBlink 1.4s ease-in-out infinite;
@@ -1579,6 +1607,22 @@
             <br /><b>v5:</b> added an animated <b>Connection Lost</b> state — distinct from the existing "Network Error" (failed load)
             and "Offline Mode" (browsing cached data) screens, this is the full-screen interrupt for when connectivity drops mid-action.
             Live CSS radar-ping animation in this file; see the companion animation prompt doc for the native Android build spec.
+            <br /><b>v6:</b> upgraded Connection Lost from a plain wifi-off icon to a dramatized cartoon mascot — a shocked
+            device character with X eyes, a sparking snapped antenna, an unplugged cable, and a broken signal bar visibly falling
+            away — wobbling and flickering on top of the existing radar-ping rings for a more expressive, on-brand "uh-oh" moment.
+            <br /><b>v7:</b> swapped the radar-ping rings for a cartoon plug-and-socket bit — the plug bounces in with a spark,
+            holds for a beat, then gets yanked back out with a jolt (socket shake included) and repeats, replacing the mascot's
+            redundant dangling-cable detail.
+            <br /><b>v8:</b> rebuilt the mascot as a full robot (legs that shuffle nervously, a worried idle left arm) whose
+            right arm is a rigid telescoping piston that actually plugs itself in — the prongs paint behind a real masked
+            socket face-plate so they visibly slide into the cut-out holes and disappear on insertion, while the plug head
+            always stops flush at the plate; a spark burst is pinned to the socket face and timed to the exact moments of
+            contact and yank rather than to the plug's travel.
+            <br /><b>v9:</b> two fixes — added a permanent dark interior behind the socket holes so they read as real holes
+            at rest (previously they only showed color when a prong happened to be behind them, so they looked blank on an
+            unlucky frame); and replaced the rigid rod that used to connect the shoulder to the hand (which visibly detached
+            from the body whenever the arm extended) with an actual flexible wire whose curve is animated in lockstep with
+            the plug's motion, so it always stretches to reach the hand and sags like slack cable when retracted.
         </span>
     </div>
 
@@ -4247,10 +4291,88 @@
                 </div>
                 <div class="screen" style="justify-content: center; align-items: center; text-align: center; padding: 28px;">
                     <div class="connection-pulse">
-                        <div class="ring"></div>
-                        <div class="ring"></div>
-                        <div class="ring"></div>
-                        <div class="core"><span class="material-symbols-outlined">wifi_off</span></div>
+                        <svg class="connection-lost-mascot" width="220" height="156" viewBox="0 0 240 170" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <defs>
+                                <mask id="socketHolesMask">
+                                    <rect x="198" y="50" width="32" height="48" rx="6" fill="#fff"/>
+                                    <rect x="205" y="65" width="11" height="9" rx="2" fill="#000"/>
+                                    <rect x="205" y="79" width="11" height="9" rx="2" fill="#000"/>
+                                </mask>
+                            </defs>
+
+                            <!-- LEGS (behind torso), subtle nervous alternating shuffle -->
+                            <ellipse class="leg-left" cx="63" cy="140" rx="13" ry="6" fill="var(--md-outline)"/>
+                            <rect class="leg-left" x="54" y="106" width="18" height="32" rx="7" fill="var(--md-surface-bright)" stroke="var(--md-on-surface)" stroke-width="2.5"/>
+                            <ellipse class="leg-right" cx="97" cy="140" rx="13" ry="6" fill="var(--md-outline)"/>
+                            <rect class="leg-right" x="88" y="106" width="18" height="32" rx="7" fill="var(--md-surface-bright)" stroke="var(--md-on-surface)" stroke-width="2.5"/>
+
+                            <!-- LEFT ARM (idle worried wiggle, raised in a "yikes" gesture) -->
+                            <path class="arm-left" d="M48 60 C34 58 26 46 24 36" stroke="var(--md-on-surface)" stroke-width="7" stroke-linecap="round" fill="none"/>
+                            <circle class="arm-left" cx="23" cy="34" r="7" fill="var(--md-surface-bright)" stroke="var(--md-on-surface)" stroke-width="2.5"/>
+
+                            <!-- RIGHT ARM: fixed shoulder stub (static) -->
+                            <rect x="110" y="68" width="14" height="12" rx="5" fill="var(--md-surface-bright)" stroke="var(--md-on-surface)" stroke-width="2.5"/>
+
+                            <!-- flexible wire connecting the shoulder to the hand — its 'd' is animated
+                                 via SMIL in lockstep with the CSS plugThrust motion (same 3.6s cycle,
+                                 same keyframe timing), so it always visibly reaches the hand and sags
+                                 like real slack cable instead of leaving a gap when the arm extends -->
+                            <path class="arm-wire" stroke="var(--md-on-surface)" stroke-width="6" stroke-linecap="round" fill="none" d="M124,74 Q144,90 163,74">
+                                <animate attributeName="d" dur="3.6s" repeatCount="indefinite" calcMode="linear"
+                                    keyTimes="0;0.10;0.24;0.29;0.34;0.58;0.66;0.72;0.78;1"
+                                    values="M124,74 Q144,90 163,74;
+                                             M124,74 Q144,90 163,74;
+                                             M124,74 Q159,80 193,74;
+                                             M124,74 Q156,82 187,74;
+                                             M124,74 Q157,81 189,74;
+                                             M124,74 Q157,81 189,74;
+                                             M124,74 Q141,92 157,74;
+                                             M124,74 Q145,89 165,74;
+                                             M124,74 Q144,90 163,74;
+                                             M124,74 Q144,90 163,74"/>
+                            </path>
+
+                            <!-- permanent dark "interior" behind the holes, so the socket reads as two
+                                 real holes even at rest, before anything slides behind them -->
+                            <rect x="205" y="65" width="11" height="9" rx="2" fill="#2a2a33"/>
+                            <rect x="205" y="79" width="11" height="9" rx="2" fill="#2a2a33"/>
+
+                            <!-- prong pair — painted BEFORE the socket face-plate, so the plate visually
+                                 occludes them except through its cut-out holes as they slide in -->
+                            <g class="plug-thrust-back">
+                                <rect x="180" y="67" width="8" height="6" rx="1.5" fill="var(--md-on-surface)"/>
+                                <rect x="180" y="79" width="8" height="6" rx="1.5" fill="var(--md-on-surface)"/>
+                            </g>
+
+                            <!-- TORSO / HEAD -->
+                            <rect x="46" y="40" width="68" height="68" rx="20" fill="var(--md-surface-bright)" stroke="var(--md-on-surface)" stroke-width="3"/>
+                            <!-- infinity emblem (brand callback, muted) -->
+                            <path d="M66 82 C66 79.5 68 78.8 69.5 80.5 C70.3 81.4 71.1 82.6 72 82.6 C72.9 82.6 73.7 81.4 74.5 80.5 C76 78.8 78 79.5 78 82 C78 84.5 76 85.2 74.5 83.5 C73.7 82.6 72.9 81.4 72 81.4 C71.1 81.4 70.3 82.6 69.5 83.5 C68 85.2 66 84.5 66 82 Z" stroke="var(--md-outline)" stroke-width="1.5" fill="none"/>
+                            <!-- shocked X eyes -->
+                            <path d="M60 54 L68 62 M68 54 L60 62" stroke="var(--md-on-surface)" stroke-width="2.5" stroke-linecap="round"/>
+                            <path d="M88 54 L96 62 M96 54 L88 62" stroke="var(--md-on-surface)" stroke-width="2.5" stroke-linecap="round"/>
+                            <!-- worried zigzag mouth -->
+                            <path d="M64 74 L70 70 L76 76 L82 70 L88 76 L94 72" stroke="var(--md-on-surface)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                            <!-- sweat drop -->
+                            <path class="spark" d="M98 42 C98 46 94 48 94 44 C94 41 96 40 98 42 Z" fill="var(--md-tertiary)" opacity="0.8"/>
+                            <!-- antenna with sparking break -->
+                            <line x1="80" y1="40" x2="80" y2="20" stroke="var(--md-on-surface)" stroke-width="3" stroke-linecap="round"/>
+                            <circle cx="80" cy="16" r="4" fill="var(--md-error)"/>
+                            <path class="spark" d="M90 8 L80 22 L88 22 L76 38" stroke="var(--md-warning)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+
+                            <!-- socket face-plate with REAL cut-out holes (mask), shakes on the yank -->
+                            <rect class="socket-plate" x="198" y="50" width="32" height="48" rx="6" fill="var(--md-surface-bright)" stroke="var(--md-on-surface)" stroke-width="3" mask="url(#socketHolesMask)"/>
+
+                            <!-- hand + plug head — painted AFTER the plate, always visible in front,
+                                 and stop flush at the plate's face when fully inserted -->
+                            <g class="plug-thrust-front">
+                                <circle cx="163" cy="74" r="9" fill="var(--md-surface-bright)" stroke="var(--md-on-surface)" stroke-width="2.5"/>
+                                <rect x="168" y="64" width="14" height="20" rx="3" fill="var(--md-tertiary)" stroke="var(--md-on-surface)" stroke-width="2"/>
+                            </g>
+
+                            <!-- comic spark burst pinned to the socket face, timed to contact + yank -->
+                            <path class="plug-spark" d="M212 58 L216 68 L226 66 L218 74 L224 84 L212 78 L200 84 L206 74 L198 66 L208 68 Z" fill="var(--md-warning)"/>
+                        </svg>
                     </div>
                     <div class="title-medium">Connection lost</div>
                     <div class="body-small text-muted" style="max-width: 230px; margin: 6px auto 4px;">We'll keep trying in the background — your payment is saved and won't be lost.</div>

@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">neumorph</string>
+
+    <string name="connection_lost_title">Connection lost</string>
+    <string name="connection_lost_body">We\'ll keep trying in the background — your payment is saved and won\'t be lost.</string>
+    <string name="connection_lost_searching">Searching for signal</string>
+    <string name="connection_lost_retry">Retry now</string>
+    <string name="connection_lost_save_exit">Save &amp; exit</string>
 </resources>

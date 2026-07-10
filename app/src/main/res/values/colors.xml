@@ -7,4 +7,16 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Connection Lost Tokens (Light) -->
+    <color name="conn_lost_surface">#FAFAF8</color>
+    <color name="conn_lost_surface_container_high">#FFFFFF</color>
+    <color name="conn_lost_on_surface">#1B1B1B</color>
+    <color name="conn_lost_on_surface_variant">#6F6F6F</color>
+    <color name="conn_lost_outline">#C7C7C7</color>
+    <color name="conn_lost_primary">#1E9D6B</color>
+    <color name="conn_lost_error">#C0362C</color>
+    <color name="conn_lost_tertiary">#3E5C99</color>
+    <color name="conn_lost_warning_spark">#F6A821</color>
+    <color name="conn_lost_socket_hole">#2A2A33</color>
 </resources>
