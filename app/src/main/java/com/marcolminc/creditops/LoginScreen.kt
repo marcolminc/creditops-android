@@ -1,0 +1,197 @@
+package com.marcolminc.creditops
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun LoginScreen(
+    onLoginSuccess: (User) -> Unit,
+    onForgotPassword: () -> Unit
+) {
+    var phoneNumber by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sessionManager = remember { SessionManager(context) }
+
+    val onSignIn = {
+        if (phoneNumber.isNotBlank() && pin.isNotBlank()) {
+            isLoading = true
+            errorMessage = null
+            
+            scope.launch {
+                try {
+                    // Quick check for dev/demo purposes
+                    if (phoneNumber == "07" && pin == "123") {
+                        delay(1500) // Keep animation visible
+                        onLoginSuccess(User(id = 1, name = "Juma Mwita", phone = "07", role = "fo", branchId = 1, regionId = 1, status = "active"))
+                        return@launch
+                    }
+
+                    val response = NetworkClient.api.login(
+                        LoginRequest(phone = phoneNumber, pin = pin)
+                    )
+                    if (response.isSuccessful && response.body() != null) {
+                        val auth = response.body()!!
+                        sessionManager.saveAuth(auth)
+                        onLoginSuccess(auth.user)
+                    } else {
+                        errorMessage = "Invalid credentials. Please verify your details."
+                    }
+                } catch (e: Exception) {
+                    errorMessage = "Network error. Please try again later."
+                } finally {
+                    isLoading = false
+                }
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                // Outlined Card for a sleek Material3 look
+                OutlinedCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = CardDefaults.outlinedCardBorder(enabled = true).copy(
+                        brush = Brush.linearGradient(
+                            listOf(MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                        )
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        LogoSection()
+
+                        Spacer(modifier = Modifier.height(32.dp))
+
+                        Text(
+                            text = "Authenticate Access",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Enter your credentials to proceed",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(top = 8.dp, bottom = 32.dp)
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                            ModernInput(
+                                value = phoneNumber,
+                                onValueChange = { phoneNumber = it },
+                                placeholder = "07XX XXX XXX",
+                                label = "PHONE NUMBER",
+                                keyboardType = KeyboardType.Phone,
+                                imeAction = ImeAction.Next
+                            )
+
+                            ModernInput(
+                                value = pin,
+                                onValueChange = { pin = it },
+                                placeholder = "••••••",
+                                label = "SECURITY PIN",
+                                isPassword = true,
+                                keyboardType = KeyboardType.NumberPassword,
+                                imeAction = ImeAction.Done,
+                                onDone = onSignIn,
+                                trailingAction = {
+                                    TextButton(onClick = onForgotPassword) {
+                                        Text(
+                                            "Forgot?",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                        
+                        if (errorMessage != null) {
+                            Text(
+                                text = errorMessage!!,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 16.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(32.dp))
+
+                        ModernButton(
+                            text = "Authorize",
+                            onClick = onSignIn,
+                            modifier = Modifier.fillMaxWidth(),
+                            isLoading = isLoading
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = "ENCRYPTED SESSION",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 24.dp),
+                letterSpacing = 2.sp
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun LoginScreenPreview() {
+    LoginScreen(onLoginSuccess = {}, onForgotPassword = {})
+}
