@@ -24,13 +24,21 @@ fun FieldOfficerDashboard(
     user: User,
     onLogout: () -> Unit,
     onToggleTheme: () -> Unit,
-    onNavigateTo: (Screen) -> Unit = {}
+    onNavigateTo: (Screen) -> Unit = {},
+    isInitiallyLoaded: Boolean = false,
+    onLoaded: () -> Unit = {}
 ) {
-    var isLoading by remember { mutableStateOf(true) }
+    var isLoading by remember { mutableStateOf(!isInitiallyLoaded) }
     
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(800)
-        isLoading = false
+        if (!isInitiallyLoaded) {
+            // Simulate production data fetch
+            kotlinx.coroutines.delay(600)
+            onLoaded()
+            isLoading = false
+        } else {
+            isLoading = false
+        }
     }
 
     Column(

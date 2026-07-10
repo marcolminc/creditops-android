@@ -22,29 +22,37 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun CustomersScreen(
+    customers: MutableList<CustomerItemData>,
     onCustomerClick: (CustomerItemData) -> Unit = {},
     highlightedCustomer: CustomerItemData? = null,
     onClearHighlight: () -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(true) }
+    var isLoading by remember { mutableStateOf(customers.isEmpty()) }
     val isDark = isSystemInDarkTheme()
-    
-    // In production, this would come from a ViewModel/Repository
-    val customers = remember { mutableStateListOf<CustomerItemData>() }
     
     LaunchedEffect(Unit) {
         if (customers.isEmpty()) {
             isLoading = true
-            // Simulate loading
-            kotlinx.coroutines.delay(800)
-            customers.addAll(listOf(
+            // Simulate production API fetch
+            kotlinx.coroutines.delay(600)
+            val fetchedData = listOf(
                 CustomerItemData("Amina Joseph", "0712 345 678", "Duka la Nguo", "ACTIVE", if (isDark) DarkSuccess else LightSuccess),
                 CustomerItemData("Juma Mwita", "0712 345 679", "Mama Ntilie", "PENDING", if (isDark) DarkWarning else LightWarning),
-                CustomerItemData("Halima Said", "0712 345 680", "Saloon", "ACTIVE", if (isDark) DarkSuccess else LightSuccess)
-            ))
+                CustomerItemData("Halima Said", "0712 345 680", "Saloon", "ACTIVE", if (isDark) DarkSuccess else LightSuccess),
+                CustomerItemData("David Mushi", "0712 345 681", "Hardware", "ACTIVE", if (isDark) DarkSuccess else LightSuccess),
+                CustomerItemData("Grace Temu", "0712 345 682", "Pharmacy", "ACTIVE", if (isDark) DarkSuccess else LightSuccess),
+                CustomerItemData("Peter John", "0712 345 683", "Bodaboda", "PENDING", if (isDark) DarkWarning else LightWarning),
+                CustomerItemData("Mariam Ally", "0712 345 684", "Fruit Vendor", "ACTIVE", if (isDark) DarkSuccess else LightSuccess),
+                CustomerItemData("Lucas Malwa", "0712 345 685", "Grocery Store", "ACTIVE", if (isDark) DarkSuccess else LightSuccess),
+                CustomerItemData("Sara Komba", "0712 345 686", "Tailoring", "PENDING", if (isDark) DarkWarning else LightWarning),
+                CustomerItemData("Emmanuel Mollel", "0712 345 687", "Cyber Cafe", "ACTIVE", if (isDark) DarkSuccess else LightSuccess),
+                CustomerItemData("Neema Shayo", "0712 345 688", "Boutique", "ACTIVE", if (isDark) DarkSuccess else LightSuccess)
+            )
+            customers.addAll(fetchedData)
             isLoading = false
         } else {
+            // Data is already available, skip skeleton
             isLoading = false
         }
     }
@@ -73,10 +81,10 @@ fun CustomersScreen(
                 .fillMaxSize()
                 .padding(horizontal = 20.dp)
         ) {
+            // Search Utility - Always visible for stability, disabled during load
             if (isLoading || customers.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(16.dp))
                 
-                // Search Utility
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -127,7 +135,7 @@ fun CustomersScreen(
             } else if (filteredCustomers.isEmpty()) {
                 NoSearchResultsState(query = searchQuery)
             } else {
-                // Customer List - Lazy Loading
+                // Customer List - Lazy Loading handled by Compose natively
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(16.dp),

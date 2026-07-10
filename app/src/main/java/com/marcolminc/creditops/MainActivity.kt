@@ -31,6 +31,8 @@ class MainActivity : ComponentActivity() {
             var lastMainScreen by remember { mutableStateOf(Screen.Dashboard) }
             var loggedInUser by remember { mutableStateOf<User?>(null) }
             var selectedCustomer by remember { mutableStateOf<CustomerItemData?>(null) }
+            val globalCustomers = remember { mutableStateListOf<CustomerItemData>() }
+            var dashboardLoaded by remember { mutableStateOf(false) }
             
             val isSubScreen = currentScreen in listOf(
                 Screen.Feedback, Screen.Complaints, Screen.PrivacyPolicy, 
@@ -122,7 +124,9 @@ class MainActivity : ComponentActivity() {
                                             user = loggedInUser!!,
                                             onLogout = logoutAction,
                                             onToggleTheme = toggleThemeAction,
-                                            onNavigateTo = navigateToAction
+                                            onNavigateTo = navigateToAction,
+                                            isInitiallyLoaded = dashboardLoaded,
+                                            onLoaded = { dashboardLoaded = true }
                                         )
                                     }
                                     Screen.Landing -> LandingScreen(user = loggedInUser!!)
@@ -137,6 +141,7 @@ class MainActivity : ComponentActivity() {
                                         onNavigateTo = navigateToAction
                                     )
                                     Screen.Customers -> CustomersScreen(
+                                        customers = globalCustomers,
                                         onCustomerClick = { customer ->
                                             selectedCustomer = customer
                                             currentScreen = Screen.CustomerDetails
