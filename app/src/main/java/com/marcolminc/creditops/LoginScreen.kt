@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun LoginScreen(
@@ -48,7 +49,7 @@ fun LoginScreen(
                 try {
                     // Quick check for dev/demo purposes
                     if (phoneNumber == "07" && pin == "123") {
-                        delay(1500) // Keep animation visible
+                        delay(1500.milliseconds) // Keep animation visible
                         onLoginSuccess(User(id = 1, name = "Juma Mwita", phone = "07", role = "fo", branchId = 1, regionId = 1, status = "active"))
                         return@launch
                     }

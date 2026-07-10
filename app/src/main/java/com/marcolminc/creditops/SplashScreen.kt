@@ -16,38 +16,39 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun SplashScreen(onFinish: () -> Unit) {
-    var progress by remember { mutableStateOf(0f) }
+    var progress by remember { mutableFloatStateOf(0f) }
     var statusText by remember { mutableStateOf("Initializing CreditOps Runtime...") }
     
     LaunchedEffect(Unit) {
         // Phase 1: Security Audit
         statusText = "Performing Secure Environment Audit..."
-        delay(800)
+        delay(800.milliseconds)
         progress = 0.15f
         
         // Phase 2: Network & Handshake
         statusText = "Establishing Encrypted Cloud Handshake..."
-        delay(1200)
+        delay(1200.milliseconds)
         progress = 0.4f
         
         // Phase 3: Protocol Negotiation
         statusText = "Negotiating TLS 1.3 Security Protocols..."
-        delay(900)
+        delay(900.milliseconds)
         progress = 0.65f
         
         // Phase 4: Delta Sync
         statusText = "Synchronizing Local Metadata & Logs..."
-        delay(1000)
+        delay(1000.milliseconds)
         progress = 0.9f
         
         // Phase 5: Finalizing
         statusText = "System Integrity Verified. Welcome."
         progress = 1.0f
         
-        delay(600)
+        delay(600.milliseconds)
         onFinish()
     }
 
