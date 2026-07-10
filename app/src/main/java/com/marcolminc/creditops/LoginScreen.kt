@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -39,11 +41,17 @@ fun LoginScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sessionManager = remember { SessionManager(context) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
 
     val onSignIn = {
         if (phoneNumber.isNotBlank() && pin.isNotBlank()) {
             isLoading = true
             errorMessage = null
+            
+            // Auto-hide keyboard and clear focus for immediate feedback visibility
+            keyboardController?.hide()
+            focusManager.clearFocus()
             
             scope.launch {
                 try {
@@ -85,21 +93,24 @@ fun LoginScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 24.dp)
-                    .imePadding()
+                    .imePadding() // Keyboard pushes content up
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                // Outlined Card for a sleek Material3 look
-                OutlinedCard(
+                // Surface with Material 3 subtle shadow
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 32.dp),
                     shape = RoundedCornerShape(28.dp),
-                    colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = CardDefaults.outlinedCardBorder(enabled = true).copy(
-                        brush = Brush.linearGradient(
-                            listOf(MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp, // Minimal shadow/elevation for clean look
+                    shadowElevation = 2.dp,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp, 
+                        Brush.linearGradient(
+                            listOf(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
                         )
                     )
                 ) {
@@ -114,13 +125,13 @@ fun LoginScreen(
                         Spacer(modifier = Modifier.height(32.dp))
 
                         Text(
-                            text = "Authenticate Access",
+                            text = "Welcome Back",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Enter your credentials to proceed",
+                            text = "Enter your credentials to continue",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                             modifier = Modifier.padding(top = 8.dp, bottom = 32.dp)
@@ -169,7 +180,7 @@ fun LoginScreen(
                         Spacer(modifier = Modifier.height(32.dp))
 
                         ModernButton(
-                            text = "Authorize",
+                            text = "Sign In",
                             onClick = onSignIn,
                             modifier = Modifier.fillMaxWidth(),
                             isLoading = isLoading
@@ -178,15 +189,20 @@ fun LoginScreen(
                 }
             }
 
-            Text(
-                text = "ENCRYPTED SESSION",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+            // Fixed Copyright text at bottom, outside of scrolling column
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .fillMaxSize()
                     .padding(bottom = 24.dp),
-                letterSpacing = 2.sp
-            )
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Text(
+                    text = "© Thomas Copyright 2026",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    letterSpacing = 1.sp
+                )
+            }
         }
     }
 }

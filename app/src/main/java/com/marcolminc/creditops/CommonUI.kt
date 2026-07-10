@@ -2,6 +2,7 @@ package com.marcolminc.creditops
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,7 +81,7 @@ fun LogoSection(
                 text = "CreditOps",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (!isSystemInDarkTheme()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 letterSpacing = (-1).sp
             )
         }
@@ -175,7 +176,7 @@ fun ModernButton(
     ) {
         if (isLoading) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "Authorizing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(text = text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(text = ".".repeat(dotCount % 4), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
         } else {

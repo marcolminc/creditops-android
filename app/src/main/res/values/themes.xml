@@ -4,5 +4,8 @@
     <style name="Theme.Neumorph" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:fontFamily">@font/outfit</item>
         <item name="fontFamily">@font/outfit</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsTranslucent">true</item>
     </style>
 </resources>
