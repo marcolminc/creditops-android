@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.marcolminc.creditops.ui.theme.NeumorphTheme
 
 enum class Screen {
-    Splash, Login, ResetPassword, Dashboard, Feedback, Complaints, PrivacyPolicy, Contacts, Help, Landing, Profile, Customers, Loans, Reports
+    Splash, Login, ResetPassword, Dashboard, Feedback, Complaints, PrivacyPolicy, Contacts, Help, Landing, Profile, Customers, Loans, Reports, CustomerDetails
 }
 
 class MainActivity : ComponentActivity() {
@@ -30,10 +30,11 @@ class MainActivity : ComponentActivity() {
             var currentScreen by remember { mutableStateOf(Screen.Splash) }
             var lastMainScreen by remember { mutableStateOf(Screen.Dashboard) }
             var loggedInUser by remember { mutableStateOf<User?>(null) }
+            var selectedCustomer by remember { mutableStateOf<CustomerItemData?>(null) }
             
             val isSubScreen = currentScreen in listOf(
                 Screen.Feedback, Screen.Complaints, Screen.PrivacyPolicy, 
-                Screen.Contacts, Screen.Help, Screen.ResetPassword
+                Screen.Contacts, Screen.Help, Screen.ResetPassword, Screen.CustomerDetails
             )
             
             val isMainScreen = currentScreen in listOf(
@@ -80,7 +81,8 @@ class MainActivity : ComponentActivity() {
                             topBar = {
                                 val title = when(currentScreen) {
                                     Screen.Dashboard -> "CreditOps"
-                                    Screen.Customers -> "Customer Registry"
+                                    Screen.Customers -> "Customers"
+                                    Screen.CustomerDetails -> selectedCustomer?.name ?: "Customer Details"
                                     Screen.Loans -> "Loan Portfolio"
                                     Screen.Reports -> "Performance Reports"
                                     Screen.Profile -> "Staff Profile"
@@ -134,7 +136,20 @@ class MainActivity : ComponentActivity() {
                                         onLogout = logoutAction,
                                         onNavigateTo = navigateToAction
                                     )
-                                    Screen.Customers -> PlaceholderScreen("Customers")
+                                    Screen.Customers -> CustomersScreen(
+                                        onCustomerClick = { customer ->
+                                            selectedCustomer = customer
+                                            currentScreen = Screen.CustomerDetails
+                                        },
+                                        highlightedCustomer = selectedCustomer,
+                                        onClearHighlight = { selectedCustomer = null }
+                                    )
+                                    Screen.CustomerDetails -> {
+                                        CustomerDetailsScreen(
+                                            customer = selectedCustomer!!,
+                                            onBack = { currentScreen = Screen.Customers }
+                                        )
+                                    }
                                     Screen.Loans -> PlaceholderScreen("Loans")
                                     Screen.Reports -> PlaceholderScreen("Reports")
                                     Screen.ResetPassword -> ResetPasswordScreen(onBack = { currentScreen = lastMainScreen })

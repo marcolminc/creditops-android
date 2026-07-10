@@ -26,6 +26,13 @@ fun FieldOfficerDashboard(
     onToggleTheme: () -> Unit,
     onNavigateTo: (Screen) -> Unit = {}
 ) {
+    var isLoading by remember { mutableStateOf(true) }
+    
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(800)
+        isLoading = false
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -39,9 +46,43 @@ fun FieldOfficerDashboard(
             Spacer(modifier = Modifier.height(24.dp))
             GreetingSection(userName = user.name.split(" ").first())
             Spacer(modifier = Modifier.height(24.dp))
-            StatsSection()
-            Spacer(modifier = Modifier.height(24.dp))
-            CustomerListSection()
+            
+            if (isLoading) {
+                DashboardSkeleton()
+            } else {
+                StatsSection()
+                Spacer(modifier = Modifier.height(24.dp))
+                CustomerListSection()
+            }
+        }
+    }
+}
+
+@Composable
+fun DashboardSkeleton() {
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        // Stats Circles Skeleton
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            repeat(3) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    SkeletonBox(modifier = Modifier.size(80.dp), shape = CircleShape)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SkeletonBox(modifier = Modifier.width(40.dp).height(12.dp))
+                }
+            }
+        }
+        
+        // List Skeleton
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            repeat(3) {
+                SkeletonBox(
+                    modifier = Modifier.fillMaxWidth().height(100.dp),
+                    shape = RoundedCornerShape(16.dp)
+                )
+            }
         }
     }
 }

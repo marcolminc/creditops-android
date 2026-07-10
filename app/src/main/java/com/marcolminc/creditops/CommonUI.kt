@@ -185,6 +185,31 @@ fun ModernButton(
     }
 }
 
+@Composable
+fun SkeletonBox(
+    modifier: Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(8.dp)
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "Skeleton")
+    val alpha by infiniteTransition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 0.7f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "Alpha"
+    )
+
+    Box(
+        modifier = modifier
+            .background(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha),
+                shape = shape
+            )
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EnterpriseTopBar(
@@ -192,7 +217,8 @@ fun EnterpriseTopBar(
     onBack: (() -> Unit)? = null,
     onLogout: () -> Unit,
     onToggleTheme: () -> Unit,
-    onNavigateTo: (Screen) -> Unit
+    onNavigateTo: (Screen) -> Unit,
+    showActions: Boolean = true
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
@@ -206,9 +232,20 @@ fun EnterpriseTopBar(
             )
         },
         navigationIcon = {
-            IconButton(onClick = { showMenu = true }) {
-                Icon(Icons.Default.Menu, contentDescription = "Menu", tint = MaterialTheme.colorScheme.onSurface)
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            } else {
+                IconButton(onClick = { showMenu = true }) {
+                    Icon(Icons.Default.Menu, contentDescription = "Menu", tint = MaterialTheme.colorScheme.onSurface)
+                }
             }
+            
             DropdownMenu(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false },
@@ -253,15 +290,7 @@ fun EnterpriseTopBar(
             }
         },
         actions = {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            } else {
+            if (showActions && onBack == null) {
                 IconButton(onClick = { }) {
                     BadgedBox(badge = { Badge { Text("1") } }) {
                         Icon(Icons.Default.NotificationsNone, contentDescription = "Notifications", tint = MaterialTheme.colorScheme.primary)
