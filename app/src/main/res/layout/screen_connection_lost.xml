@@ -6,7 +6,7 @@
     android:background="?attr/colorSurface"
     android:padding="28dp">
 
-    <com.marcolminc.creditops.ui.connectionlost.RobotPlugView
+    <com.marcolminc.creditopsv2.ui.connectionlost.RobotPlugView
         android:id="@+id/robotPlugView"
         android:layout_width="220dp"
         android:layout_height="156dp"
@@ -46,7 +46,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/title" />
 
-    <com.marcolminc.creditops.ui.connectionlost.BlinkingStatusView
+    <com.marcolminc.creditopsv2.ui.connectionlost.BlinkingStatusView
         android:id="@+id/searchingStatus"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">neumorph</string>
+    <string name="app_name">CreditOps V2</string>
 
     <string name="connection_lost_title">Connection lost</string>
     <string name="connection_lost_body">We\'ll keep trying in the background — your payment is saved and won\'t be lost.</string>

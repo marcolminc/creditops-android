@@ -10,7 +10,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -259,7 +259,7 @@ fun EnterpriseTopBar(
                 DropdownMenuItem(
                     text = { Text("Help Center") },
                     onClick = { showMenu = false; onNavigateTo(Screen.Help) },
-                    leadingIcon = { Icon(Icons.Default.HelpOutline, null) }
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.HelpOutline, null) }
                 )
                 DropdownMenuItem(
                     text = { Text("Feedback") },
@@ -274,7 +274,7 @@ fun EnterpriseTopBar(
                 DropdownMenuItem(
                     text = { Text("Contact Us") },
                     onClick = { showMenu = false; onNavigateTo(Screen.Contacts) },
-                    leadingIcon = { Icon(Icons.Default.ContactSupport, null) }
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.ContactSupport, null) }
                 )
                 DropdownMenuItem(
                     text = { Text("Privacy Policy") },

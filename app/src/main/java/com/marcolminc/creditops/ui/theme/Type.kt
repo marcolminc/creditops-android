@@ -6,7 +6,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.marcolminc.creditops.R
+import com.marcolminc.creditopsv2.R
 
 val Outfit = FontFamily(
     Font(R.font.outfit)

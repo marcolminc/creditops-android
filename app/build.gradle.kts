@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.marcolminc.creditops"
+    namespace = "com.marcolminc.creditopsv2"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.marcolminc.creditops"
+        applicationId = "com.marcolminc.creditopsv2"
         minSdk = 28
         targetSdk = 37
         versionCode = 1

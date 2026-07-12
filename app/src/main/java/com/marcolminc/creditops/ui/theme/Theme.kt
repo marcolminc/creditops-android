@@ -73,7 +73,6 @@ fun NeumorphTheme(
     if (!view.isInEditMode) {
         androidx.compose.runtime.SideEffect {
             val window = (view.context as Activity).window
-            window.statusBarColor = Color.Transparent.toArgb()
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
         }
     }
@@ -84,5 +83,3 @@ fun NeumorphTheme(
         content = content
     )
 }
-
-private fun Color.toArgb(): Int = (this.value shr 32).toInt()

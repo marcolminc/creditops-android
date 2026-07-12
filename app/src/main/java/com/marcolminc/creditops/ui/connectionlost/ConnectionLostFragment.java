@@ -9,7 +9,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
-import com.marcolminc.creditops.R;
+import com.marcolminc.creditopsv2.R;
 import com.google.android.material.button.MaterialButton;
 
 public class ConnectionLostFragment extends Fragment {

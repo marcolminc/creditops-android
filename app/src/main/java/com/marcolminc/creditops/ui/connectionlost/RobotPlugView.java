@@ -18,7 +18,7 @@ import android.view.animation.LinearInterpolator;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.marcolminc.creditops.R;
+import com.marcolminc.creditopsv2.R;
 
 public class RobotPlugView extends View {
 

@@ -2,7 +2,7 @@ package com.marcolminc.creditops.ui.connectionlost;
 
 import android.os.Bundle;
 import androidx.appcompat.app.AppCompatActivity;
-import com.marcolminc.creditops.R;
+import com.marcolminc.creditopsv2.R;
 import com.google.android.material.button.MaterialButton;
 
 public class ConnectionLostActivity extends AppCompatActivity {
