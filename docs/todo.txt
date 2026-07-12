@@ -1,0 +1,3 @@
+customer home photo fails to capture and sync suffessfully when customer type is employed, when customer type is small or medium business, home photo, business photo, stock/asset photo, also most of guarantor docs fail as well thus we end up failing to submit.
+Fix the issues and when successfull build and launch
+Also we still face drafts which lack name (unnamed customer, etc) though this time around upon reopening the wizard, we see values seem to persist (previous edits values are seen in the fields

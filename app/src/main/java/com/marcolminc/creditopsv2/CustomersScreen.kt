@@ -7,13 +7,13 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 
 @Composable
 fun CustomersScreen(
@@ -45,6 +44,7 @@ fun CustomersScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sessionManager = remember { SessionManager(context) }
+    val draftLocalStore = remember { OnboardingDraftLocalStore(context) }
     val isDark = isSystemInDarkTheme()
     val activeColor = if (isDark) DarkSuccess else LightSuccess
     val warningColor = if (isDark) DarkWarning else LightWarning
@@ -53,8 +53,8 @@ fun CustomersScreen(
 
     fun statusColor(status: String): Color {
         return when (status.lowercase()) {
-            "active", "approved", "verified" -> activeColor
-            "pending", "draft", "submitted", "returned", "processing" -> warningColor
+            "active", "approved" -> activeColor
+            "pending", "draft", "submitted", "returned" -> warningColor
             "rejected", "defaulted", "inactive" -> errorColor
             else -> fallbackStatusColor
         }
@@ -68,7 +68,7 @@ fun CustomersScreen(
         if (authHeader == null) {
             customers.clear()
             onboardingDrafts.clear()
-            errorMessage = "Session token missing. Please login again."
+            errorMessage = "Please sign in again to load customers and onboarding drafts."
             isLoading = false
             return@LaunchedEffect
         }
@@ -102,7 +102,7 @@ fun CustomersScreen(
                 })
             } else {
                 customers.clear()
-                errorMessage = "Customers could not load. Please try again."
+                errorMessage = if (customerResponse.code() == 401) "Your session has expired. Please sign in again." else "Customers could not load. Please try again."
             }
 
             val draftResponse = NetworkClient.api.customerOnboardings(
@@ -112,15 +112,22 @@ fun CustomersScreen(
                 page = 1
             )
 
+            val localDrafts = draftLocalStore.localDrafts()
             if (draftResponse.isSuccessful) {
                 onboardingDrafts.clear()
-                onboardingDrafts.addAll(
-                    parseOnboardingDraftsPayload(draftResponse.body())
-                        .filter { 
-                            val s = it.status?.lowercase() ?: "draft"
-                            s in setOf("draft", "returned", "submitted", "pending", "processing", "verified", "approved")
-                        }
-                )
+                val remoteDrafts = parseOnboardingDraftsPayload(draftResponse.body())
+                    .filter { it.status?.lowercase() in setOf("draft", "returned", "submitted") }
+                onboardingDrafts.addAll(remoteDrafts)
+                val remoteIds = remoteDrafts.mapNotNull { it.id }.toSet()
+                val remoteClientUuids = remoteDrafts.mapNotNull { it.clientUuid }.toSet()
+                onboardingDrafts.addAll(localDrafts.filter { draft ->
+                    val id = draft.id
+                    val uuid = draft.clientUuid
+                    (id == null || id !in remoteIds) && (uuid == null || uuid !in remoteClientUuids)
+                })
+            } else {
+                onboardingDrafts.clear()
+                onboardingDrafts.addAll(localDrafts)
             }
         } catch (e: Exception) {
             customers.clear()
@@ -131,39 +138,41 @@ fun CustomersScreen(
         }
     }
 
-    suspend fun loadMoreCustomers() {
+    fun loadMoreCustomers() {
         val authHeader = sessionManager.getAuthHeader() ?: return
-        isLoadingMore = true
-        try {
-            val nextPage = customerPage + 1
-            val response = NetworkClient.api.customers(
-                authorization = authHeader,
-                perPage = 30,
-                page = nextPage,
-                search = searchQuery.takeIf { it.isNotBlank() }
-            )
-            if (response.isSuccessful) {
-                val nextItems = parseCustomersPayload(response.body()).map { dto ->
-                    val status = dto.status?.uppercase() ?: "UNKNOWN"
-                    CustomerItemData(
-                        id = dto.id,
-                        name = dto.displayName(),
-                        phone = dto.phone ?: "No phone",
-                        business = dto.displayBusiness(),
-                        status = status,
-                        color = statusColor(status),
-                        businessType = dto.businessType,
-                        identityDocumentType = dto.identityDocumentType,
-                        identityDocumentNumber = dto.identityDocumentNumber,
-                        profileCompletenessPercent = dto.profileCompletenessPercent
-                    )
+        scope.launch {
+            isLoadingMore = true
+            try {
+                val nextPage = customerPage + 1
+                val response = NetworkClient.api.customers(
+                    authorization = authHeader,
+                    perPage = 30,
+                    page = nextPage,
+                    search = searchQuery.takeIf { it.isNotBlank() }
+                )
+                if (response.isSuccessful) {
+                    val nextItems = parseCustomersPayload(response.body()).map { dto ->
+                        val status = dto.status?.uppercase() ?: "UNKNOWN"
+                        CustomerItemData(
+                            id = dto.id,
+                            name = dto.displayName(),
+                            phone = dto.phone ?: "No phone",
+                            business = dto.displayBusiness(),
+                            status = status,
+                            color = statusColor(status),
+                            businessType = dto.businessType,
+                            identityDocumentType = dto.identityDocumentType,
+                            identityDocumentNumber = dto.identityDocumentNumber,
+                            profileCompletenessPercent = dto.profileCompletenessPercent
+                        )
+                    }
+                    customers.addAll(nextItems)
+                    customerPage = nextPage
+                    hasMoreCustomers = hasMoreLaravelPages(response.body())
                 }
-                customers.addAll(nextItems)
-                customerPage = nextPage
-                hasMoreCustomers = hasMoreLaravelPages(response.body())
+            } finally {
+                isLoadingMore = false
             }
-        } finally {
-            isLoadingMore = false
         }
     }
 
@@ -181,9 +190,9 @@ fun CustomersScreen(
         onboardingDrafts
     } else {
         onboardingDrafts.filter { draft ->
-            draft.displayName().contains(searchQuery, ignoreCase = true) ||
-                draft.displayPhone().contains(searchQuery, ignoreCase = true) ||
-                draft.displayBusinessName().contains(searchQuery, ignoreCase = true)
+            draftLocalStore.displayName(draft).contains(searchQuery, ignoreCase = true) ||
+                draftLocalStore.displayPhone(draft).contains(searchQuery, ignoreCase = true) ||
+                draftLocalStore.displayBusinessName(draft).contains(searchQuery, ignoreCase = true)
         }
     }
 
@@ -268,6 +277,7 @@ fun CustomersScreen(
                                 OnboardingDraftCard(
                                     draft = draft,
                                     color = statusColor(draft.status ?: "draft"),
+                                    draftLocalStore = draftLocalStore,
                                     onClick = { onDraftClick(draft) }
                                 )
                             }
@@ -275,14 +285,7 @@ fun CustomersScreen(
 
                         if (filteredCustomers.isNotEmpty()) {
                             item { ListSectionHeader(title = "Customers") }
-                            itemsIndexed(filteredCustomers) { index, customer ->
-                                // Infinite scroll: load more when we're near the end of the current list
-                                if (index >= filteredCustomers.size - 5 && hasMoreCustomers && !isLoadingMore && searchQuery.isBlank()) {
-                                    LaunchedEffect(filteredCustomers.size) {
-                                        loadMoreCustomers()
-                                    }
-                                }
-                                
+                            items(filteredCustomers) { customer ->
                                 val isHighlighted = highlightedCustomer?.id == customer.id && customer.id != null
                                 CustomerRegistryCard(
                                     customer = customer,
@@ -290,16 +293,19 @@ fun CustomersScreen(
                                     isHighlighted = isHighlighted
                                 )
                             }
-                            
-                            if (isLoadingMore) {
+                            if (hasMoreCustomers && searchQuery.isBlank()) {
                                 item {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        contentAlignment = Alignment.Center
+                                    OutlinedButton(
+                                        onClick = { loadMoreCustomers() },
+                                        enabled = !isLoadingMore,
+                                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                                        shape = RoundedCornerShape(16.dp)
                                     ) {
-                                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                        if (isLoadingMore) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                        }
+                                        Text(if (isLoadingMore) "Loading..." else "Load more customers", fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -525,8 +531,12 @@ private fun ListSectionHeader(title: String) {
 private fun OnboardingDraftCard(
     draft: CustomerOnboardingDto,
     color: Color,
+    draftLocalStore: OnboardingDraftLocalStore,
     onClick: () -> Unit
 ) {
+    val displayName = draftLocalStore.displayName(draft)
+    val displayPhone = draftLocalStore.displayPhone(draft)
+    val displayBusiness = draftLocalStore.displayBusinessName(draft)
     OutlinedCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -558,13 +568,13 @@ private fun OnboardingDraftCard(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = draft.displayName(),
+                    text = displayName,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "${draft.displayPhone()} • ${draft.displayBusinessName()}",
+                    text = "$displayPhone • $displayBusiness",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )

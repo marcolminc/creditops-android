@@ -3,15 +3,15 @@ package com.marcolminc.creditopsv2
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.location.Location
 import android.location.LocationManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -20,13 +20,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -34,11 +37,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -97,7 +98,7 @@ private data class GuarantorFormState(
     val collateralAccuracyM: Double? = null
 )
 
-private class OnboardingDraftLocalStore(context: Context) {
+class OnboardingDraftLocalStore(context: Context) {
     private val prefs = context.getSharedPreferences("creditops_onboarding_drafts", Context.MODE_PRIVATE)
 
     fun get(key: String, field: String): String? = prefs.getString("$key.$field", null)
@@ -112,11 +113,60 @@ private class OnboardingDraftLocalStore(context: Context) {
 
     fun getBool(key: String, field: String): Boolean = prefs.getBoolean("$key.$field", false)
 
-    fun clear(key: String) {
-        val allKeys = prefs.all.keys.filter { it.startsWith("$key.") }
-        val editor = prefs.edit()
-        allKeys.forEach { editor.remove(it) }
-        editor.apply()
+    fun candidateKeys(draft: CustomerOnboardingDto?): List<String> {
+        return listOfNotNull(draft?.id?.toString(), draft?.clientUuid).distinct()
+    }
+
+    fun firstNonBlank(keys: List<String>, field: String): String? {
+        return keys.firstNotNullOfOrNull { key -> get(key, field)?.takeIf { it.isNotBlank() } }
+    }
+
+    fun displayName(draft: CustomerOnboardingDto): String {
+        return firstNonBlank(candidateKeys(draft), "fullName") ?: draft.displayName()
+    }
+
+    fun displayPhone(draft: CustomerOnboardingDto): String {
+        return firstNonBlank(candidateKeys(draft), "phone") ?: draft.displayPhone()
+    }
+
+    fun displayBusinessName(draft: CustomerOnboardingDto): String {
+        val businessName = firstNonBlank(candidateKeys(draft), "businessName")
+        val businessType = firstNonBlank(candidateKeys(draft), "businessType")
+        return businessName ?: draft.business?.businessName ?: draft.businessName ?: businessType?.replaceFirstChar { it.titlecase() } ?: draft.displayBusinessName()
+    }
+
+    fun markDraftKey(key: String?) {
+        if (key.isNullOrBlank()) return
+        val current = prefs.getStringSet("draft_keys", emptySet()).orEmpty().toMutableSet()
+        current.add(key)
+        prefs.edit().putStringSet("draft_keys", current).apply()
+    }
+
+    fun localDrafts(): List<CustomerOnboardingDto> {
+        val keys = prefs.getStringSet("draft_keys", emptySet()).orEmpty()
+        return keys.mapNotNull { key ->
+            val serverIdForLocalKey = get(key, "serverId")?.takeIf { it.isNotBlank() }
+            if (key.toIntOrNull() == null && serverIdForLocalKey != null && serverIdForLocalKey in keys) return@mapNotNull null
+            val name = get(key, "fullName")?.takeIf { it.isNotBlank() }
+            val phone = get(key, "phone")?.takeIf { it.isNotBlank() }
+            val businessType = get(key, "businessType")?.takeIf { it.isNotBlank() } ?: "draft"
+            val businessName = get(key, "businessName")?.takeIf { it.isNotBlank() }
+            if (name == null && phone == null && businessName == null && businessType == "draft") return@mapNotNull null
+            CustomerOnboardingDto(
+                id = key.toIntOrNull(),
+                status = "draft",
+                clientUuid = if (key.toIntOrNull() == null) key else null,
+                fullName = name,
+                phone = phone,
+                businessName = businessName,
+                businessType = businessType,
+                monthlyRevenueEstimate = get(key, "monthlyRevenueEstimate")?.toDoubleOrNull(),
+                currentTakeawayAmount = get(key, "takeawayAmount")?.toDoubleOrNull(),
+                businessAgeMonths = get(key, "businessAgeMonths")?.toIntOrNull(),
+                identityDocumentType = get(key, "identityType")?.takeIf { it.isNotBlank() },
+                identityDocumentNumber = get(key, "identityNumber")?.takeIf { it.isNotBlank() }
+            )
+        }
     }
 }
 
@@ -136,27 +186,32 @@ fun CustomerOnboardingScreen(
     var savedOnboardingId by remember(existingDraft?.id) { mutableStateOf(existingDraft?.id) }
     val clientUuid = remember(existingDraft?.id) { existingDraft?.clientUuid ?: UUID.randomUUID().toString() }
     val localKey = remember(existingDraft?.id, clientUuid) { existingDraft?.id?.toString() ?: clientUuid }
+    val localLookupKeys = remember(existingDraft?.id, existingDraft?.clientUuid, clientUuid) {
+        listOfNotNull(existingDraft?.id?.toString(), existingDraft?.clientUuid, clientUuid).distinct()
+    }
 
-    fun cached(field: String, fallback: String?): String = cache.get(localKey, field)?.takeIf { it.isNotBlank() } ?: fallback.orEmpty()
-    fun cachedDouble(field: String, fallback: Double?): Double? = cache.get(localKey, field)?.toDoubleOrNull() ?: fallback
+    fun cached(field: String, fallback: String?): String {
+        return cache.firstNonBlank(localLookupKeys, field) ?: fallback.orEmpty()
+    }
+
+    fun cachedDouble(field: String, fallback: Double?): Double? {
+        return localLookupKeys.firstNotNullOfOrNull { key -> cache.get(key, field)?.toDoubleOrNull() } ?: fallback
+    }
 
     var currentSection by remember(existingDraft?.id) { mutableStateOf(OnboardingSection.CustomerDetails) }
 
-    // --- Customer State ---
     var fullName by remember(localKey) { mutableStateOf(cached("fullName", existingDraft?.customer?.fullName ?: existingDraft?.fullName)) }
     var phone by remember(localKey) { mutableStateOf(cached("phone", existingDraft?.customer?.phone ?: existingDraft?.phone)) }
-    var gender by remember(localKey) { mutableStateOf(cached("gender", existingDraft?.customer?.gender ?: existingDraft?.gender ?: "female").ifBlank { "female" }) }
+    var gender by remember(localKey) { mutableStateOf(cached("gender", existingDraft?.customer?.gender ?: "female").ifBlank { "female" }) }
     var identityType by remember(localKey) { mutableStateOf(cached("identityType", existingDraft?.customer?.identityDocumentType ?: existingDraft?.identityDocumentType ?: "nida").ifBlank { "nida" }) }
     var identityNumber by remember(localKey) { mutableStateOf(cached("identityNumber", existingDraft?.customer?.identityDocumentNumber ?: existingDraft?.identityDocumentNumber)) }
 
-    // --- Business State ---
     var businessType by remember(localKey) { mutableStateOf(cached("businessType", existingDraft?.business?.businessType ?: existingDraft?.businessType ?: "small").ifBlank { "small" }) }
     var businessName by remember(localKey) { mutableStateOf(cached("businessName", existingDraft?.business?.businessName ?: existingDraft?.businessName)) }
     var monthlyRevenueEstimate by remember(localKey) { mutableStateOf(cached("monthlyRevenueEstimate", (existingDraft?.business?.monthlyRevenueEstimate ?: existingDraft?.monthlyRevenueEstimate)?.toLong()?.toString())) }
     var takeawayAmount by remember(localKey) { mutableStateOf(cached("takeawayAmount", (existingDraft?.business?.currentTakeawayAmount ?: existingDraft?.currentTakeawayAmount)?.toLong()?.toString())) }
     var businessAgeMonths by remember(localKey) { mutableStateOf(cached("businessAgeMonths", (existingDraft?.business?.businessAgeMonths ?: existingDraft?.businessAgeMonths)?.toString())) }
 
-    // --- Location State ---
     val draftLocation = remember(existingDraft?.id) { existingDraft?.resolvedLocation() }
     var homeLatitude by remember(localKey) { mutableStateOf(cachedDouble("homeLatitude", draftLocation?.homeLatitude)) }
     var homeLongitude by remember(localKey) { mutableStateOf(cachedDouble("homeLongitude", draftLocation?.homeLongitude)) }
@@ -165,46 +220,17 @@ fun CustomerOnboardingScreen(
     var businessLongitude by remember(localKey) { mutableStateOf(cachedDouble("businessLongitude", draftLocation?.businessLongitude)) }
     var businessAccuracyM by remember(localKey) { mutableStateOf(cachedDouble("businessAccuracyM", draftLocation?.businessAccuracyM)) }
 
-    fun cachedGuarantor(position: Int, dto: OnboardingGuarantorDto? = null): GuarantorFormState {
-        val prefix = "g$position"
-        fun c(field: String, fallback: String? = null) = cache.get(localKey, "$prefix.$field")?.takeIf { it.isNotBlank() } ?: fallback.orEmpty()
-        fun d(field: String, fallback: Double? = null) = cache.get(localKey, "$prefix.$field")?.toDoubleOrNull() ?: fallback
-        return GuarantorFormState(
-            id = cache.get(localKey, "$prefix.id")?.toIntOrNull() ?: dto?.id,
-            clientUuid = c("clientUuid", dto?.clientUuid ?: UUID.randomUUID().toString()).ifBlank { UUID.randomUUID().toString() },
-            fullName = c("fullName", dto?.fullName),
-            phone = c("phone", dto?.phone),
-            relationship = c("relationship", dto?.relationship),
-            address = c("address", dto?.address),
-            identityType = c("identityType", dto?.identityType ?: "nida").ifBlank { "nida" },
-            identityNumber = c("identityNumber", dto?.identityNumber),
-            workplaceName = c("workplaceName", dto?.workplaceName),
-            workplaceType = c("workplaceType", dto?.workplaceType ?: "business").ifBlank { "business" },
-            workplaceAddress = c("workplaceAddress", dto?.workplaceAddress),
-            collateralDescription = c("collateralDescription", dto?.collateralDescription),
-            collateralValue = c("collateralValue", dto?.collateralValue?.toLong()?.toString()),
-            homeLatitude = d("homeLatitude", dto?.homeLatitude),
-            homeLongitude = d("homeLongitude", dto?.homeLongitude),
-            homeAccuracyM = d("homeAccuracyM", dto?.homeAccuracyM),
-            workplaceLatitude = d("workplaceLatitude", dto?.workplaceLatitude),
-            workplaceLongitude = d("workplaceLongitude", dto?.workplaceLongitude),
-            workplaceAccuracyM = d("workplaceAccuracyM", dto?.workplaceAccuracyM)
-        )
-    }
-
-    var guarantor1 by remember(localKey) { mutableStateOf(cachedGuarantor(1, existingDraft?.guarantors?.firstOrNull { it.guarantorPosition == 1 })) }
-    var guarantor2 by remember(localKey) { mutableStateOf(cachedGuarantor(2, existingDraft?.guarantors?.firstOrNull { it.guarantorPosition == 2 })) }
+    var guarantor1 by remember(localKey) { mutableStateOf(GuarantorFormState()) }
+    var guarantor2 by remember(localKey) { mutableStateOf(GuarantorFormState()) }
 
     val evidenceStatuses = remember(localKey) { mutableStateMapOf<String, EvidenceStatus>() }
     var pendingLocationTarget by remember { mutableStateOf<LocationTarget?>(null) }
+    var showLocationServicesOverlay by remember { mutableStateOf(false) }
     var pendingEvidenceTarget by remember { mutableStateOf<EvidenceTarget?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
-    val syncMutex = remember { Mutex() }
-    var showLocationOverlay by remember { mutableStateOf(false) }
-    var showDiscardConfirm by remember { mutableStateOf(false) }
 
     fun isBusinessCustomer(): Boolean = businessType == "small" || businessType == "medium"
     fun digitsOnly(value: String): String = value.filter { it.isDigit() }
@@ -268,11 +294,15 @@ fun CustomerOnboardingScreen(
     }
 
     fun cacheCurrentState() {
-        val keys = listOf(
+        val keys = listOfNotNull(
             localKey,
+            clientUuid,
+            existingDraft?.clientUuid,
             savedOnboardingId?.toString()
-        ).filterNotNull().distinct()
+        ).distinct()
         keys.forEach { key ->
+            cache.markDraftKey(key)
+            if (savedOnboardingId != null && key == clientUuid) cache.put(key, "serverId", savedOnboardingId?.toString())
             cache.put(key, "fullName", fullName)
             cache.put(key, "phone", phone)
             cache.put(key, "gender", gender)
@@ -316,6 +346,37 @@ fun CustomerOnboardingScreen(
         }
     }
 
+    fun cachedGuarantor(position: Int, dto: OnboardingGuarantorDto? = null): GuarantorFormState {
+        val prefix = "g$position"
+        fun c(field: String, fallback: String? = null): String {
+            return localLookupKeys.firstNotNullOfOrNull { key -> cache.get(key, "$prefix.$field")?.takeIf { it.isNotBlank() } } ?: fallback.orEmpty()
+        }
+        fun d(field: String, fallback: Double? = null): Double? {
+            return localLookupKeys.firstNotNullOfOrNull { key -> cache.get(key, "$prefix.$field")?.toDoubleOrNull() } ?: fallback
+        }
+        return GuarantorFormState(
+            id = cache.get(localKey, "$prefix.id")?.toIntOrNull() ?: dto?.id,
+            clientUuid = c("clientUuid", dto?.clientUuid ?: UUID.randomUUID().toString()).ifBlank { UUID.randomUUID().toString() },
+            fullName = c("fullName", dto?.fullName),
+            phone = c("phone", dto?.phone),
+            relationship = c("relationship", dto?.relationship),
+            address = c("address", dto?.address),
+            identityType = c("identityType", dto?.identityType ?: "nida").ifBlank { "nida" },
+            identityNumber = c("identityNumber", dto?.identityNumber),
+            workplaceName = c("workplaceName", dto?.workplaceName),
+            workplaceType = c("workplaceType", dto?.workplaceType ?: "business").ifBlank { "business" },
+            workplaceAddress = c("workplaceAddress", dto?.workplaceAddress),
+            collateralDescription = c("collateralDescription", dto?.collateralDescription),
+            collateralValue = c("collateralValue", dto?.collateralValue?.toLong()?.toString()),
+            homeLatitude = d("homeLatitude", dto?.homeLatitude),
+            homeLongitude = d("homeLongitude", dto?.homeLongitude),
+            homeAccuracyM = d("homeAccuracyM", dto?.homeAccuracyM),
+            workplaceLatitude = d("workplaceLatitude", dto?.workplaceLatitude),
+            workplaceLongitude = d("workplaceLongitude", dto?.workplaceLongitude),
+            workplaceAccuracyM = d("workplaceAccuracyM", dto?.workplaceAccuracyM)
+        )
+    }
+
     LaunchedEffect(localKey) {
         guarantor1 = cachedGuarantor(1, existingDraft?.guarantors?.firstOrNull { it.guarantorPosition == 1 })
         guarantor2 = cachedGuarantor(2, existingDraft?.guarantors?.firstOrNull { it.guarantorPosition == 2 })
@@ -328,8 +389,8 @@ fun CustomerOnboardingScreen(
                 val detailResponse = NetworkClient.api.customerOnboarding(auth, id)
                 val detail = detailResponse.body()?.data
                 if (detailResponse.isSuccessful && detail != null) {
-                    if (fullName.isBlank() || fullName == "Unnamed customer") fullName = detail.displayName().takeIf { it != "Unnamed customer" }.orEmpty()
-                    if (phone.isBlank() || phone == "No phone") phone = detail.displayPhone().takeIf { it != "No phone" }.orEmpty()
+                    if (fullName.isBlank()) fullName = detail.displayName().takeIf { it != "Draft customer" }.orEmpty()
+                    if (phone.isBlank()) phone = detail.displayPhone().takeIf { it != "No phone" }.orEmpty()
                     if (identityNumber.isBlank()) identityNumber = detail.customer?.identityDocumentNumber ?: detail.identityDocumentNumber.orEmpty()
                     if (businessName.isBlank()) businessName = detail.business?.businessName ?: detail.businessName.orEmpty()
                     if (monthlyRevenueEstimate.isBlank()) monthlyRevenueEstimate = (detail.business?.monthlyRevenueEstimate ?: detail.monthlyRevenueEstimate)?.toLong()?.toString().orEmpty()
@@ -393,10 +454,28 @@ fun CustomerOnboardingScreen(
 
     fun hasPermission(permission: String): Boolean = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     fun hasLocationPermission(): Boolean = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) || hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+    fun isLocationServiceEnabled(): Boolean {
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val gpsEnabled = runCatching { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+        val networkEnabled = runCatching { locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
+        return gpsEnabled || networkEnabled
+    }
+    fun openLocationSettings() {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        }.onFailure {
+            errorMessage = "Open Location in device Settings, turn it on, then return to continue."
+        }
+    }
 
     @SuppressLint("MissingPermission")
     fun captureLocation(target: LocationTarget) {
         if (!hasLocationPermission()) return
+        if (!isLocationServiceEnabled()) {
+            pendingLocationTarget = target
+            showLocationServicesOverlay = true
+            return
+        }
         val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
         val latestLocation: Location? = providers.mapNotNull { provider ->
@@ -404,7 +483,7 @@ fun CustomerOnboardingScreen(
         }.maxByOrNull { it.time }
 
         if (latestLocation == null) {
-            errorMessage = "Location is not available. Turn on GPS, wait a moment, then try again."
+            errorMessage = "Location is not ready yet. Move to an open area, wait a moment, then try again."
             return
         }
 
@@ -438,54 +517,32 @@ fun CustomerOnboardingScreen(
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
         val granted = permissions.values.any { it }
-        if (granted) {
-            val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                pendingLocationTarget?.let { captureLocation(it) }
+        val target = pendingLocationTarget
+        when {
+            !granted -> {
+                errorMessage = "Location permission is required for onboarding verification."
                 pendingLocationTarget = null
-            } else {
-                showLocationOverlay = true
             }
-        } else {
-            errorMessage = "Location permission is required for onboarding verification."
-            pendingLocationTarget = null
+            target == null -> Unit
+            !isLocationServiceEnabled() -> showLocationServicesOverlay = true
+            else -> {
+                captureLocation(target)
+                pendingLocationTarget = null
+            }
         }
     }
 
     fun requestLocationCapture(target: LocationTarget) {
         pendingLocationTarget = target
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val hasPerm = hasLocationPermission()
-        val gpsOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
-        
-        if (hasPerm && gpsOn) {
-            captureLocation(target)
-            pendingLocationTarget = null
-        } else {
-            showLocationOverlay = true
-        }
-    }
-
-    fun discardDraft() {
-        scope.launch {
-            isSaving = true
-            errorMessage = null
-            try {
-                val onboardingId = savedOnboardingId
-                val auth = sessionManager.getAuthHeader()
-                if (onboardingId != null && auth != null) {
-                    NetworkClient.api.deleteCustomerOnboarding(auth, onboardingId)
-                }
-                cache.clear(localKey)
-                savedOnboardingId?.let { cache.clear(it.toString()) }
-                onCancel()
-            } catch (e: Exception) {
-                cache.clear(localKey)
-                savedOnboardingId?.let { cache.clear(it.toString()) }
-                onCancel()
-            } finally {
-                isSaving = false
+        errorMessage = null
+        successMessage = null
+        when {
+            !isLocationServiceEnabled() -> showLocationServicesOverlay = true
+            hasLocationPermission() -> {
+                captureLocation(target)
+                if (!showLocationServicesOverlay) pendingLocationTarget = null
             }
+            else -> locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     }
 
@@ -500,16 +557,28 @@ fun CustomerOnboardingScreen(
         }
     }
 
-    suspend fun persistDraftAndSection(): Boolean = syncMutex.withLock {
+    fun friendlyApiError(code: Int, raw: String? = null): String {
+        return when (code) {
+            401 -> "Your session has expired. Please sign in again, then continue this saved draft."
+            403 -> "You do not have permission to perform this action."
+            422 -> readableApiError(raw) ?: "Some details need correction. Review the highlighted section and try again."
+            in 500..599 -> "The server is temporarily unavailable. Your draft is saved on this device."
+            else -> readableApiError(raw) ?: "The request could not be completed. Your draft remains saved."
+        }
+    }
+
+    suspend fun persistDraftAndSection(): Boolean {
         cacheCurrentState()
 
         val authHeader = sessionManager.getAuthHeader()
         if (authHeader == null) {
-            return@withLock true
+            // Keep section ownership with the app: local draft remains available even before sync.
+            return true
         }
 
         if (!canSyncDraftToServer()) {
-            return@withLock true
+            // Section can still be saved locally. The server draft is created once customer name + phone are valid.
+            return true
         }
 
         val request = CustomerOnboardingDraftRequest(
@@ -544,13 +613,15 @@ fun CustomerOnboardingScreen(
 
         val response = NetworkClient.api.createCustomerOnboarding(authHeader, request)
         if (!response.isSuccessful) {
-            errorMessage = readableApiError(response.errorBody()?.string()) ?: "Draft could not sync. Saved locally; try again when the connection is stable."
-            return@withLock false
+            val rawError = response.errorBody()?.string()
+            errorMessage = friendlyApiError(response.code(), rawError)
+            if (response.code() == 401) sessionManager.clear()
+            return false
         }
         savedOnboardingId = response.body()?.data?.id ?: savedOnboardingId
         cacheCurrentState()
 
-        val onboardingId = savedOnboardingId ?: return@withLock true
+        val onboardingId = savedOnboardingId ?: return true
 
         suspend fun saveCustomerGps(type: String, lat: Double?, lon: Double?, acc: Double?) {
             if (lat != null && lon != null) {
@@ -640,13 +711,13 @@ fun CustomerOnboardingScreen(
             return withId
         }
 
-        if (isBusinessCustomer()) {
+        if (isBusinessCustomer() && (currentSection == OnboardingSection.Guarantors || currentSection == OnboardingSection.GuarantorEvidences || currentSection == OnboardingSection.ReviewSubmit)) {
             guarantor1 = saveGuarantor(1, guarantor1)
             guarantor2 = saveGuarantor(2, guarantor2)
             cacheCurrentState()
         }
 
-        return@withLock true
+        return true
     }
 
     fun saveSection(moveNext: Boolean = false) {
@@ -662,10 +733,28 @@ fun CustomerOnboardingScreen(
                 }
                 if (persistDraftAndSection()) {
                     if (moveNext) currentSection = nextSection()
-                    successMessage = if (savedOnboardingId == null) "Section saved on this device." else "Section saved."
+                    successMessage = if (savedOnboardingId == null) "Section saved on this device." else "Section saved and synced."
                 }
             } catch (e: Exception) {
                 errorMessage = "Section was saved on this device but could not sync. Try again when the connection is stable."
+            } finally {
+                isSaving = false
+            }
+        }
+    }
+
+
+    fun saveAndClose() {
+        scope.launch {
+            isSaving = true
+            errorMessage = null
+            successMessage = null
+            try {
+                persistDraftAndSection()
+                onCancel()
+            } catch (e: Exception) {
+                cacheCurrentState()
+                onCancel()
             } finally {
                 isSaving = false
             }
@@ -740,7 +829,9 @@ fun CustomerOnboardingScreen(
                     successMessage = "${target.label} captured and synced."
                 } else {
                     markEvidenceUploaded(target, "Sync failed")
-                    errorMessage = "Evidence could not sync. Keep the draft and try again."
+                    val rawError = response.errorBody()?.string()
+                    errorMessage = friendlyApiError(response.code(), rawError)
+                    if (response.code() == 401) sessionManager.clear()
                 }
             } catch (e: Exception) {
                 markEvidenceUploaded(target, "Sync failed")
@@ -786,23 +877,20 @@ fun CustomerOnboardingScreen(
 
     fun buildChecklist(): List<Pair<String, Boolean>> {
         val list = mutableListOf<Pair<String, Boolean>>()
-        list += "Customer name, phone & gender" to (fullName.trim().length >= 2 && isValidPhone(phone) && gender.isNotBlank())
-        list += "Identity type and number" to (identityType.isNotBlank() && identityNumber.trim().length >= 4)
+        list += "Customer name and phone" to (fullName.isNotBlank() && phone.isNotBlank())
+        list += "Identity type and number" to (identityType.isNotBlank() && identityNumber.isNotBlank())
         list += "Business / employment details" to when {
-            isBusinessCustomer() -> businessName.isNotBlank() && numberOrNull(monthlyRevenueEstimate) != null && (intOrNull(businessAgeMonths) ?: -1) >= 0
-            else -> numberOrNull(takeawayAmount) != null && (intOrNull(businessAgeMonths) ?: -1) >= 0
+            isBusinessCustomer() -> businessName.isNotBlank() && numberOrNull(monthlyRevenueEstimate) != null && intOrNull(businessAgeMonths) != null
+            else -> numberOrNull(takeawayAmount) != null && intOrNull(businessAgeMonths) != null
         }
         list += "Customer home GPS" to (homeLatitude != null && homeLongitude != null)
         list += "Business / workplace GPS" to (businessLatitude != null && businessLongitude != null)
         requiredCustomerEvidenceTypes().forEach { target -> list += target.label to isEvidenceUploaded(target.type) }
         if (isBusinessCustomer()) {
-            list += "Two guarantors (Name/Phone)" to (guarantor1.fullName.trim().length >= 2 && isValidPhone(guarantor1.phone) && guarantor2.fullName.trim().length >= 2 && isValidPhone(guarantor2.phone))
-            list += "Guarantor identity & relationship" to (guarantor1.identityNumber.isNotBlank() && guarantor1.relationship.isNotBlank() && guarantor2.identityNumber.isNotBlank() && guarantor2.relationship.isNotBlank())
-            list += "Guarantor home & work GPS" to listOf(guarantor1, guarantor2).all { g ->
-                g.homeLatitude != null && g.workplaceLatitude != null
-            }
-            list += "Collateral description & GPS" to listOf(guarantor1, guarantor2).all { g ->
-                g.collateralDescription.isNotBlank() && g.collateralLatitude != null
+            list += "Two guarantors" to (guarantor1.fullName.isNotBlank() && guarantor1.phone.isNotBlank() && guarantor2.fullName.isNotBlank() && guarantor2.phone.isNotBlank())
+            list += "Guarantor identity details" to (guarantor1.identityNumber.isNotBlank() && guarantor2.identityNumber.isNotBlank())
+            list += "Guarantor GPS verification" to listOf(guarantor1, guarantor2).all { g ->
+                g.homeLatitude != null && g.workplaceLatitude != null && g.collateralLatitude != null
             }
             (1..2).forEach { position -> requiredGuarantorEvidenceTargets(position).forEach { target -> list += target.label to isEvidenceUploaded(target.type, position) } }
         }
@@ -830,7 +918,9 @@ fun CustomerOnboardingScreen(
                     successMessage = "Submitted for review."
                     onCreated()
                 } else {
-                    errorMessage = "Submission was rejected. Review the checklist and try again."
+                    val rawError = response.errorBody()?.string()
+                    errorMessage = friendlyApiError(response.code(), rawError)
+                    if (response.code() == 401) sessionManager.clear()
                 }
             } catch (e: Exception) {
                 errorMessage = "Submission failed. Check your connection and try again."
@@ -841,335 +931,234 @@ fun CustomerOnboardingScreen(
     }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                val sections = OnboardingSection.values()
-                val stepIndex = sections.indexOf(currentSection) + 1
-                val progress = stepIndex.toFloat() / sections.size
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = if (savedOnboardingId == null) "New onboarding" else "Continue onboarding",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "Complete one section at a time. You can save and close at any point.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    IconButton(onClick = onCancel, enabled = !isSaving && !isSubmitting) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = if (isSaving || isSubmitting) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
-                    }
-                    Text(
-                        text = "New Customer Onboarding",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.width(48.dp))
-                }
+            SectionStepper(selected = currentSection, onSelected = { currentSection = it })
 
-                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            text = "Step $stepIndex of ${sections.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                        )
-                        Text(
-                            text = currentSection.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                        strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
-                    )
-                }
-
-                SectionStepper(selected = currentSection, onSelected = { currentSection = it }, enabled = !isSaving && !isSubmitting)
-
-                when (currentSection) {
-                    OnboardingSection.CustomerDetails -> CustomerSection(
-                        fullName = fullName,
-                        onFullNameChange = { fullName = it },
-                        phone = phone,
-                        onPhoneChange = { phone = it },
-                        gender = gender,
-                        onGenderChange = { gender = it },
-                        identityType = identityType,
-                        onIdentityTypeChange = { identityType = it },
-                        identityNumber = identityNumber,
-                        onIdentityNumberChange = { identityNumber = it },
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                    )
-                    OnboardingSection.BusinessEmployment -> BusinessSection(
-                        businessType = businessType,
-                        onBusinessTypeChange = { businessType = it; errorMessage = null; successMessage = null },
-                        businessName = businessName,
-                        onBusinessNameChange = { businessName = it },
-                        monthlyRevenueEstimate = monthlyRevenueEstimate,
-                        onMonthlyRevenueEstimateChange = { monthlyRevenueEstimate = it },
-                        takeawayAmount = takeawayAmount,
-                        onTakeawayAmountChange = { takeawayAmount = it },
-                        businessAgeMonths = businessAgeMonths,
-                        onBusinessAgeMonthsChange = { businessAgeMonths = it },
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                    )
-                    OnboardingSection.LocationGps -> LocationSection(
-                        businessType = businessType,
-                        homeLatitude = homeLatitude,
-                        homeLongitude = homeLongitude,
-                        homeAccuracyM = homeAccuracyM,
-                        businessLatitude = businessLatitude,
-                        businessLongitude = businessLongitude,
-                        businessAccuracyM = businessAccuracyM,
-                        onCaptureHome = { requestLocationCapture(LocationTarget("customer_home")) },
-                        onCaptureBusiness = { requestLocationCapture(LocationTarget("customer_business")) },
-                        enabled = !isSaving && !isSubmitting
-                    )
-                    OnboardingSection.Guarantors -> GuarantorSection(
-                        businessType = businessType,
-                        guarantor1 = guarantor1,
-                        onGuarantor1Change = { guarantor1 = it },
-                        guarantor2 = guarantor2,
-                        onGuarantor2Change = { guarantor2 = it },
-                        onCaptureLocation = { requestLocationCapture(it) },
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                        enabled = !isSaving && !isSubmitting
-                    )
-                    OnboardingSection.CustomerEvidences -> EvidenceSection(
-                        title = "Customer evidences",
-                        targets = requiredCustomerEvidenceTypes(),
-                        evidenceStatus = { target -> evidenceStatusFor(target) },
-                        onCapture = { requestEvidenceCapture(it) },
-                        enabled = !isSaving && !isSubmitting
-                    )
-                    OnboardingSection.GuarantorEvidences -> {
-                        if (isBusinessCustomer()) {
-                            EvidenceSection(
-                                title = "Guarantor evidences",
-                                targets = requiredGuarantorEvidenceTargets(1) + requiredGuarantorEvidenceTargets(2),
-                                evidenceStatus = { target -> evidenceStatusFor(target) },
-                                onCapture = { requestEvidenceCapture(it) },
-                                enabled = !isSaving && !isSubmitting
-                            )
-                        } else {
-                            SectionCard(title = "Guarantor evidences") {
-                                AssistInfo("Employment onboarding does not require guarantors. Continue to review and submit.")
-                            }
-                        }
-                    }
-                    OnboardingSection.ReviewSubmit -> ReviewSubmitSection(checklist = buildChecklist(), onSubmit = { submitForReview() }, isSubmitting = isSubmitting)
-                }
-
-                errorMessage?.let { MessageCard(text = it, error = true) }
-                successMessage?.let { MessageCard(text = it, error = false) }
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = { showDiscardConfirm = true },
-                        enabled = !isSaving && !isSubmitting,
-                        modifier = Modifier.weight(1f).height(56.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                    ) {
-                        Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Discard", fontWeight = FontWeight.Bold)
-                    }
-
-                    OutlinedButton(
-                        onClick = { saveSection(moveNext = false) },
-                        enabled = !isSaving && !isSubmitting,
-                        modifier = Modifier.weight(1f).height(56.dp),
-                        shape = RoundedCornerShape(18.dp)
-                    ) {
-                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Save", fontWeight = FontWeight.Bold)
-                    }
-
-                    Button(
-                        onClick = { if (currentSection == OnboardingSection.ReviewSubmit) submitForReview() else saveSection(moveNext = true) },
-                        enabled = !isSaving && !isSubmitting,
-                        modifier = Modifier.weight(2f).height(56.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        if (isSaving || isSubmitting) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Saving...")
-                        } else {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(if (currentSection == OnboardingSection.ReviewSubmit) "Submit" else "Save & Continue", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(100.dp))
-            }
-
-            if (showDiscardConfirm) {
-                AlertDialog(
-                    onDismissRequest = { showDiscardConfirm = false },
-                    title = { Text("Discard Onboarding?") },
-                    text = { Text("This will permanently remove the current draft both locally and from the server. This action cannot be undone.") },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                showDiscardConfirm = false
-                                discardDraft()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                        ) { Text("Discard Draft") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showDiscardConfirm = false }) { Text("Cancel") }
-                    },
-                    shape = RoundedCornerShape(24.dp)
+            when (currentSection) {
+                OnboardingSection.CustomerDetails -> CustomerSection(
+                    fullName = fullName,
+                    onFullNameChange = { fullName = it },
+                    phone = phone,
+                    onPhoneChange = { phone = it },
+                    gender = gender,
+                    onGenderChange = { gender = it },
+                    identityType = identityType,
+                    onIdentityTypeChange = { identityType = it },
+                    identityNumber = identityNumber,
+                    onIdentityNumberChange = { identityNumber = it },
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
                 )
+                OnboardingSection.BusinessEmployment -> BusinessSection(
+                    businessType = businessType,
+                    onBusinessTypeChange = { businessType = it; errorMessage = null; successMessage = null },
+                    businessName = businessName,
+                    onBusinessNameChange = { businessName = it },
+                    monthlyRevenueEstimate = monthlyRevenueEstimate,
+                    onMonthlyRevenueEstimateChange = { monthlyRevenueEstimate = it },
+                    takeawayAmount = takeawayAmount,
+                    onTakeawayAmountChange = { takeawayAmount = it },
+                    businessAgeMonths = businessAgeMonths,
+                    onBusinessAgeMonthsChange = { businessAgeMonths = it },
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                )
+                OnboardingSection.LocationGps -> LocationSection(
+                    businessType = businessType,
+                    homeLatitude = homeLatitude,
+                    homeLongitude = homeLongitude,
+                    homeAccuracyM = homeAccuracyM,
+                    businessLatitude = businessLatitude,
+                    businessLongitude = businessLongitude,
+                    businessAccuracyM = businessAccuracyM,
+                    onCaptureHome = { requestLocationCapture(LocationTarget("customer_home")) },
+                    onCaptureBusiness = { requestLocationCapture(LocationTarget("customer_business")) }
+                )
+                OnboardingSection.Guarantors -> GuarantorSection(
+                    businessType = businessType,
+                    guarantor1 = guarantor1,
+                    onGuarantor1Change = { guarantor1 = it },
+                    guarantor2 = guarantor2,
+                    onGuarantor2Change = { guarantor2 = it },
+                    onCaptureLocation = { requestLocationCapture(it) },
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                )
+                OnboardingSection.CustomerEvidences -> EvidenceSection(
+                    title = "Customer evidences",
+                    targets = requiredCustomerEvidenceTypes(),
+                    evidenceStatus = { target -> evidenceStatusFor(target) },
+                    onCapture = { requestEvidenceCapture(it) }
+                )
+                OnboardingSection.GuarantorEvidences -> {
+                    if (isBusinessCustomer()) {
+                        EvidenceSection(
+                            title = "Guarantor evidences",
+                            targets = requiredGuarantorEvidenceTargets(1) + requiredGuarantorEvidenceTargets(2),
+                            evidenceStatus = { target -> evidenceStatusFor(target) },
+                            onCapture = { requestEvidenceCapture(it) }
+                        )
+                    } else {
+                        SectionCard(title = "Guarantor evidences") {
+                            AssistInfo("Employment onboarding does not require guarantors. Continue to review and submit.")
+                        }
+                    }
+                }
+                OnboardingSection.ReviewSubmit -> ReviewSubmitSection(checklist = buildChecklist(), onSubmit = { submitForReview() }, isSubmitting = isSubmitting)
             }
 
-            if (showLocationOverlay) {
-                val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-                val isGpsDisabled = !lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
-                val isPermissionMissing = !hasLocationPermission()
+            errorMessage?.let { MessageCard(text = it, error = true) }
+            successMessage?.let { MessageCard(text = it, error = false) }
 
-                LocationRequirementOverlay(
-                    onAction = {
-                        showLocationOverlay = false
-                        if (isPermissionMissing) {
-                            locationPermissionLauncher.launch(arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION
-                            ))
-                        } else if (isGpsDisabled) {
-                            try {
-                                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                            } catch (e: Exception) {
-                                errorMessage = "Could not open location settings. Please turn on GPS manually."
-                            }
-                        } else {
-                            pendingLocationTarget?.let { captureLocation(it) }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { if (currentSection == OnboardingSection.CustomerDetails) saveAndClose() else currentSection = previousSection() },
+                    enabled = !isSaving && !isSubmitting,
+                    modifier = Modifier.weight(0.9f).height(56.dp),
+                    shape = RoundedCornerShape(18.dp)
+                ) { Text(if (currentSection == OnboardingSection.CustomerDetails) "Save & Close" else "Back", fontWeight = FontWeight.Bold) }
+
+                OutlinedButton(
+                    onClick = { saveSection(moveNext = false) },
+                    enabled = !isSaving && !isSubmitting,
+                    modifier = Modifier.weight(0.9f).height(56.dp),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Save", fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = { if (currentSection == OnboardingSection.ReviewSubmit) submitForReview() else saveSection(moveNext = true) },
+                    enabled = !isSaving && !isSubmitting,
+                    modifier = Modifier.weight(1.4f).height(56.dp),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    if (isSaving || isSubmitting) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Saving...")
+                    } else {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (currentSection == OnboardingSection.ReviewSubmit) "Submit" else "Save & Continue", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(100.dp))
+        }
+    }
+
+    if (showLocationServicesOverlay) {
+        LocationServicesOverlay(
+            onOpenSettings = { openLocationSettings() },
+            onTryAgain = {
+                val target = pendingLocationTarget
+                if (target == null) {
+                    showLocationServicesOverlay = false
+                } else {
+                    when {
+                        !isLocationServiceEnabled() -> errorMessage = "Turn on Location services, then tap Try again."
+                        hasLocationPermission() -> {
+                            showLocationServicesOverlay = false
+                            captureLocation(target)
                             pendingLocationTarget = null
                         }
-                    },
-                    onDismiss = {
-                        showLocationOverlay = false
-                        pendingLocationTarget = null
-                    },
-                    isPermissionMissing = isPermissionMissing,
-                    isGpsDisabled = isGpsDisabled
-                )
+                        else -> {
+                            showLocationServicesOverlay = false
+                            locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        }
+                    }
+                }
+            },
+            onDismiss = {
+                showLocationServicesOverlay = false
+                pendingLocationTarget = null
             }
-        }
+        )
     }
 }
 
 @Composable
-private fun LocationRequirementOverlay(
-    onAction: () -> Unit,
-    onDismiss: () -> Unit,
-    isPermissionMissing: Boolean,
-    isGpsDisabled: Boolean
+private fun LocationServicesOverlay(
+    onOpenSettings: () -> Unit,
+    onTryAgain: () -> Unit,
+    onDismiss: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
-            .clickable(enabled = false) { },
-        contentAlignment = Alignment.Center
-    ) {
+    Dialog(onDismissRequest = onDismiss) {
         Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .wrapContentHeight(),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            tonalElevation = 8.dp,
+            shadowElevation = 10.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
         ) {
             Column(
-                modifier = Modifier.padding(32.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Surface(
-                    modifier = Modifier.size(80.dp),
+                    modifier = Modifier.size(70.dp),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = if (isGpsDisabled) Icons.Default.LocationOff else Icons.Default.MyLocation,
+                            Icons.Default.LocationOn,
                             contentDescription = null,
-                            modifier = Modifier.size(38.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(36.dp)
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(28.dp))
-
                 Text(
-                    text = if (isGpsDisabled) "Turn on Location" else "Location Access",
-                    style = MaterialTheme.typography.headlineSmall,
+                    "Turn on location services",
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
                 )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
                 Text(
-                    text = if (isGpsDisabled)
-                        "To capture accurate coordinates for this onboarding, please enable GPS location services in your device settings."
-                    else
-                        "CreditOps requires precise location access to verify the customer's home and business presence for audit integrity.",
+                    "CreditOps needs device Location turned on before GPS can be captured for customer, business, guarantor, and collateral verification.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                    textAlign = TextAlign.Center,
-                    lineHeight = 22.sp
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
+                    textAlign = TextAlign.Center
                 )
-
-                Spacer(modifier = Modifier.height(36.dp))
-
                 Button(
-                    onClick = onAction,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(58.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    onClick = onOpenSettings,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(18.dp)
                 ) {
-                    Text(
-                        text = if (isGpsDisabled) "Open Settings" else "Grant Permission",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Open Location Settings", fontWeight = FontWeight.Bold)
                 }
-
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.padding(top = 12.dp)
+                OutlinedButton(
+                    onClick = onTryAgain,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(18.dp)
                 ) {
-                    Text(
-                        "Not now",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Text("I have turned it on", fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Not now")
                 }
             }
         }
@@ -1177,27 +1166,73 @@ private fun LocationRequirementOverlay(
 }
 
 @Composable
-private fun SectionStepper(selected: OnboardingSection, onSelected: (OnboardingSection) -> Unit, enabled: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Sections", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
-        OnboardingSection.values().toList().chunked(2).forEach { row ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { section ->
-                    val active = selected == section
-                    OutlinedButton(
-                        onClick = { onSelected(section) },
-                        enabled = enabled,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface,
-                            contentColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-                        ),
-                        border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-                    ) { Text(section.label, style = MaterialTheme.typography.labelSmall, fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1) }
+private fun SectionStepper(selected: OnboardingSection, onSelected: (OnboardingSection) -> Unit) {
+    val sections = OnboardingSection.values().toList()
+    val currentIndex = sections.indexOf(selected).coerceAtLeast(0)
+    val progress = (currentIndex + 1).toFloat() / sections.size.toFloat()
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Step ${currentIndex + 1} of ${sections.size}",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = selected.label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
+            )
+        }
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth().height(6.dp),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            sections.forEachIndexed { index, section ->
+                val active = selected == section
+                val done = index < currentIndex
+                Surface(
+                    modifier = Modifier.size(if (active) 32.dp else 28.dp),
+                    shape = CircleShape,
+                    color = when {
+                        active -> MaterialTheme.colorScheme.primary
+                        done -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    },
+                    border = BorderStroke(1.dp, if (active || done) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
+                    onClick = { onSelected(section) }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (done) "✓" else "${index + 1}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
+                        )
+                    }
                 }
-                if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            sections.chunked(4).first().forEach { section ->
+                val active = selected == section
+                TextButton(onClick = { onSelected(section) }, modifier = Modifier.weight(1f)) {
+                    Text(section.label, maxLines = 1, style = MaterialTheme.typography.labelSmall, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold)
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            sections.drop(4).forEach { section ->
+                val active = selected == section
+                TextButton(onClick = { onSelected(section) }, modifier = Modifier.weight(1f)) {
+                    Text(section.label, maxLines = 1, style = MaterialTheme.typography.labelSmall, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -1263,12 +1298,11 @@ private fun LocationSection(
     businessLongitude: Double?,
     businessAccuracyM: Double?,
     onCaptureHome: () -> Unit,
-    onCaptureBusiness: () -> Unit,
-    enabled: Boolean
+    onCaptureBusiness: () -> Unit
 ) {
     SectionCard(title = "Location / GPS") {
-        LocationCaptureRow("Customer home", homeLatitude != null && homeLongitude != null, homeAccuracyM, onCaptureHome, enabled)
-        LocationCaptureRow(if (businessType == "employment") "Workplace" else "Business location", businessLatitude != null && businessLongitude != null, businessAccuracyM, onCaptureBusiness, enabled)
+        LocationCaptureRow("Customer home", homeLatitude != null && homeLongitude != null, homeAccuracyM, onCaptureHome)
+        LocationCaptureRow(if (businessType == "employment") "Workplace" else "Business location", businessLatitude != null && businessLongitude != null, businessAccuracyM, onCaptureBusiness)
     }
 }
 
@@ -1280,14 +1314,13 @@ private fun GuarantorSection(
     guarantor2: GuarantorFormState,
     onGuarantor2Change: (GuarantorFormState) -> Unit,
     onCaptureLocation: (LocationTarget) -> Unit,
-    onNext: () -> Unit,
-    enabled: Boolean
+    onNext: () -> Unit
 ) {
     SectionCard(title = "Guarantors") {
         if (businessType == "small" || businessType == "medium") {
-            GuarantorEditor(1, guarantor1, onGuarantor1Change, onCaptureLocation, onNext, enabled)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
-            GuarantorEditor(2, guarantor2, onGuarantor2Change, onCaptureLocation, onNext, enabled)
+            GuarantorEditor(1, guarantor1, onGuarantor1Change, onCaptureLocation, onNext)
+            Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+            GuarantorEditor(2, guarantor2, onGuarantor2Change, onCaptureLocation, onNext)
         } else {
             AssistInfo("Employment customers do not require guarantors. Continue with customer evidence and review.")
         }
@@ -1300,8 +1333,7 @@ private fun GuarantorEditor(
     guarantor: GuarantorFormState,
     onChange: (GuarantorFormState) -> Unit,
     onCaptureLocation: (LocationTarget) -> Unit,
-    onNext: () -> Unit,
-    enabled: Boolean
+    onNext: () -> Unit
 ) {
     Text("Guarantor $position", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
     SimpleTextField(guarantor.fullName, { onChange(guarantor.copy(fullName = it)) }, "Full name", "Juma Ally", onNext = onNext)
@@ -1315,9 +1347,9 @@ private fun GuarantorEditor(
     SimpleTextField(guarantor.workplaceAddress, { onChange(guarantor.copy(workplaceAddress = it)) }, "Workplace / business landmark", "Kariakoo", onNext = onNext)
     SimpleTextField(guarantor.collateralDescription, { onChange(guarantor.copy(collateralDescription = it)) }, "Collateral description", "Shop inventory", onNext = onNext)
     SimpleTextField(guarantor.collateralValue, { onChange(guarantor.copy(collateralValue = it)) }, "Collateral estimated value", "500000", KeyboardType.Number, onNext = onNext)
-    LocationCaptureRow("Guarantor home GPS", guarantor.homeLatitude != null, guarantor.homeAccuracyM, { onCaptureLocation(LocationTarget("guarantor_home", position)) }, enabled)
-    LocationCaptureRow("Guarantor workplace GPS", guarantor.workplaceLatitude != null, guarantor.workplaceAccuracyM, { onCaptureLocation(LocationTarget("guarantor_workplace", position)) }, enabled)
-    LocationCaptureRow("Collateral location GPS", guarantor.collateralLatitude != null, guarantor.collateralAccuracyM, { onCaptureLocation(LocationTarget("collateral_location", position)) }, enabled)
+    LocationCaptureRow("Guarantor home GPS", guarantor.homeLatitude != null, guarantor.homeAccuracyM) { onCaptureLocation(LocationTarget("guarantor_home", position)) }
+    LocationCaptureRow("Guarantor workplace GPS", guarantor.workplaceLatitude != null, guarantor.workplaceAccuracyM) { onCaptureLocation(LocationTarget("guarantor_workplace", position)) }
+    LocationCaptureRow("Collateral location GPS", guarantor.collateralLatitude != null, guarantor.collateralAccuracyM) { onCaptureLocation(LocationTarget("collateral_location", position)) }
 }
 
 @Composable
@@ -1325,16 +1357,15 @@ private fun EvidenceSection(
     title: String,
     targets: List<EvidenceTarget>,
     evidenceStatus: (EvidenceTarget) -> EvidenceStatus,
-    onCapture: (EvidenceTarget) -> Unit,
-    enabled: Boolean
+    onCapture: (EvidenceTarget) -> Unit
 ) {
     SectionCard(title = title) {
-        targets.forEach { target -> EvidenceCaptureCard(target = target, status = evidenceStatus(target), onCapture = { onCapture(target) }, enabled = enabled) }
+        targets.forEach { target -> EvidenceCaptureCard(target = target, status = evidenceStatus(target), onCapture = { onCapture(target) }) }
     }
 }
 
 @Composable
-private fun EvidenceCaptureCard(target: EvidenceTarget, status: EvidenceStatus, onCapture: () -> Unit, enabled: Boolean) {
+private fun EvidenceCaptureCard(target: EvidenceTarget, status: EvidenceStatus, onCapture: () -> Unit) {
     val uploaded = status.uploaded
     val captured = status.captured
     OutlinedCard(
@@ -1359,7 +1390,7 @@ private fun EvidenceCaptureCard(target: EvidenceTarget, status: EvidenceStatus, 
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
                 )
             }
-            OutlinedButton(onClick = onCapture, enabled = enabled, shape = RoundedCornerShape(14.dp)) { Text(if (captured) "Retake" else "Take photo") }
+            OutlinedButton(onClick = onCapture, shape = RoundedCornerShape(14.dp)) { Text(if (captured) "Retake" else "Take photo") }
         }
     }
 }
@@ -1420,7 +1451,7 @@ private fun SimpleTextField(
 }
 
 @Composable
-private fun LocationCaptureRow(title: String, captured: Boolean, accuracyM: Double?, onCapture: () -> Unit, enabled: Boolean) {
+private fun LocationCaptureRow(title: String, captured: Boolean, accuracyM: Double?, onCapture: () -> Unit) {
     Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)) {
         Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(if (captured) Icons.Default.CheckCircle else Icons.Default.LocationOn, contentDescription = null, tint = if (captured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
@@ -1428,7 +1459,7 @@ private fun LocationCaptureRow(title: String, captured: Boolean, accuracyM: Doub
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(if (captured) accuracyM?.let { "Location captured • ±${it.toInt()} m" } ?: "Location captured" else "Not captured yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
             }
-            OutlinedButton(onClick = onCapture, enabled = enabled, shape = RoundedCornerShape(14.dp)) { Text(if (captured) "Retake" else "Capture") }
+            OutlinedButton(onClick = onCapture, shape = RoundedCornerShape(14.dp)) { Text(if (captured) "Retake" else "Capture") }
         }
     }
 }

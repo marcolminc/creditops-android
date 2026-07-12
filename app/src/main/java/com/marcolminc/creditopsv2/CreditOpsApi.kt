@@ -5,7 +5,6 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
-import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Multipart
@@ -52,12 +51,6 @@ interface CreditOpsApi {
         @Header("Authorization") authorization: String,
         @Path("customerOnboarding") onboardingId: Int
     ): Response<ApiDataResponse<CustomerOnboardingDto>>
-
-    @DELETE("customer-onboardings/{customerOnboarding}")
-    suspend fun deleteCustomerOnboarding(
-        @Header("Authorization") authorization: String,
-        @Path("customerOnboarding") onboardingId: Int
-    ): Response<Unit>
 
     @Multipart
     @POST("customer-onboardings/{customerOnboarding}/evidences")

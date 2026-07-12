@@ -148,7 +148,6 @@ data class CustomerOnboardingDto(
     val location: OnboardingLocationPayload? = null,
     @SerializedName("full_name") val fullName: String? = null,
     val phone: String? = null,
-    val gender: String? = null,
     @SerializedName("business_name") val businessName: String? = null,
     @SerializedName("business_type") val businessType: String? = null,
     @SerializedName("business_location") val businessLocation: String? = null,
@@ -167,8 +166,8 @@ data class CustomerOnboardingDto(
     @SerializedName("identity_document_type") val identityDocumentType: String? = null,
     @SerializedName("identity_document_number") val identityDocumentNumber: String? = null
 ) {
-    fun displayName(): String = customer?.fullName ?: fullName ?: "Unnamed customer"
-    fun displayPhone(): String = customer?.phone ?: phone ?: "No phone"
+    fun displayName(): String = customer?.fullName ?: fullName ?: "Draft customer"
+    fun displayPhone(): String = customer?.phone ?: phone ?: "Phone not captured"
     fun displayBusinessType(): String = business?.businessType ?: businessType ?: "draft"
     fun displayBusinessName(): String {
         return business?.businessName
