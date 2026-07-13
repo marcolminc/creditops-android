@@ -82,7 +82,7 @@ data class CustomerOnboardingDraftRequest(
     @SerializedName("client_uuid") val clientUuid: String,
     val customer: OnboardingCustomerPayload,
     val business: OnboardingBusinessPayload,
-    val location: OnboardingLocationPayload,
+    val location: OnboardingLocationRequestPayload,
     @SerializedName("sync_status") val syncStatus: String = "synced",
     @SerializedName("last_client_updated_at") val lastClientUpdatedAt: String
 )
@@ -106,6 +106,16 @@ data class OnboardingBusinessPayload(
     @SerializedName("business_age_months") val businessAgeMonths: Int? = null
 )
 
+
+data class OnboardingLocationRequestPayload(
+    @SerializedName("business_latitude") val businessLatitude: Double? = null,
+    @SerializedName("business_longitude") val businessLongitude: Double? = null,
+    @SerializedName("business_accuracy_m") val businessAccuracyM: Int? = null,
+    @SerializedName("home_latitude") val homeLatitude: Double? = null,
+    @SerializedName("home_longitude") val homeLongitude: Double? = null,
+    @SerializedName("home_accuracy_m") val homeAccuracyM: Int? = null
+)
+
 data class OnboardingLocationPayload(
     @SerializedName("business_latitude") val businessLatitude: Double? = null,
     @SerializedName("business_longitude") val businessLongitude: Double? = null,
@@ -126,13 +136,13 @@ data class OnboardingGuarantorPayload(
     @SerializedName("identity_document_number") val identityNumber: String? = null,
     @SerializedName("home_latitude") val homeLatitude: Double? = null,
     @SerializedName("home_longitude") val homeLongitude: Double? = null,
-    @SerializedName("home_accuracy_m") val homeAccuracyM: Double? = null,
+    @SerializedName("home_accuracy_m") val homeAccuracyM: Int? = null,
     @SerializedName("workplace_or_business_name") val workplaceName: String? = null,
     @SerializedName("workplace_or_business_type") val workplaceType: String? = null,
     @SerializedName("workplace_or_business_address") val workplaceAddress: String? = null,
     @SerializedName("workplace_latitude") val workplaceLatitude: Double? = null,
     @SerializedName("workplace_longitude") val workplaceLongitude: Double? = null,
-    @SerializedName("workplace_accuracy_m") val workplaceAccuracyM: Double? = null,
+    @SerializedName("workplace_accuracy_m") val workplaceAccuracyM: Int? = null,
     @SerializedName("collateral_description") val collateralDescription: String? = null,
     @SerializedName("collateral_estimated_value") val collateralValue: Double? = null,
     val notes: String? = null
@@ -245,7 +255,7 @@ data class GpsVerificationRequest(
     @SerializedName("verification_type") val verificationType: String,
     val latitude: Double,
     val longitude: Double,
-    @SerializedName("accuracy_m") val accuracyM: Double? = null,
+    @SerializedName("accuracy_m") val accuracyM: Int? = null,
     @SerializedName("captured_at") val capturedAt: String,
     @SerializedName("verification_status") val verificationStatus: String = "verified",
     val notes: String? = null

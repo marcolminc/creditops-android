@@ -6,9 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.location.Location
 import android.location.LocationManager
+import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -37,16 +40,25 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.google.gson.JsonParser
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import retrofit2.Response
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.util.UUID
+import kotlin.math.roundToInt
+
+private enum class SectionSaveStatus { Empty, LocalSaved, Synced, SyncFailed }
 
 private enum class OnboardingSection(val label: String) {
     CustomerDetails("Customer"),
@@ -70,7 +82,13 @@ private data class EvidenceStatus(
     val captured: Boolean = false,
     val uploaded: Boolean = false,
     val label: String = "",
-    val error: String? = null
+    val error: String? = null,
+    val localUri: String? = null
+)
+
+private data class RateLimitOverlayState(
+    val action: String,
+    val retryAfterSeconds: Int
 )
 
 private data class GuarantorFormState(
@@ -199,6 +217,33 @@ fun CustomerOnboardingScreen(
     }
 
     var currentSection by remember(existingDraft?.id) { mutableStateOf(OnboardingSection.CustomerDetails) }
+    var businessType by remember(localKey) { mutableStateOf(cached("businessType", existingDraft?.business?.businessType ?: existingDraft?.businessType ?: "small").ifBlank { "small" }) }
+
+    fun isBusinessCustomer(): Boolean = businessType == "small" || businessType == "medium"
+
+    fun requiredCustomerEvidenceTypes(): List<EvidenceTarget> {
+        val base = mutableListOf(
+            EvidenceTarget("customer_photo", "Customer photo"),
+            EvidenceTarget("identity_document_front", "ID front"),
+            EvidenceTarget("identity_document_back", "ID back"),
+            EvidenceTarget("home_photo", "Home photo")
+        )
+        if (isBusinessCustomer()) {
+            base.add(EvidenceTarget("business_photo", "Business photo"))
+            base.add(EvidenceTarget("asset_inventory_photo", "Stock / asset photo"))
+        } else {
+            base.add(EvidenceTarget("salary_slip", "Salary slip"))
+        }
+        return base
+    }
+
+    fun requiredGuarantorEvidenceTargets(position: Int): List<EvidenceTarget> = listOf(
+        EvidenceTarget("guarantor_identity_document_front", "Guarantor $position ID front", position),
+        EvidenceTarget("guarantor_identity_document_back", "Guarantor $position ID back", position),
+        EvidenceTarget("guarantor_home_photo", "Guarantor $position home photo", position),
+        EvidenceTarget("guarantor_workplace_photo", "Guarantor $position workplace photo", position),
+        EvidenceTarget("guarantor_collateral_photo", "Guarantor $position collateral photo", position)
+    )
 
     var fullName by remember(localKey) { mutableStateOf(cached("fullName", existingDraft?.customer?.fullName ?: existingDraft?.fullName)) }
     var phone by remember(localKey) { mutableStateOf(cached("phone", existingDraft?.customer?.phone ?: existingDraft?.phone)) }
@@ -206,7 +251,6 @@ fun CustomerOnboardingScreen(
     var identityType by remember(localKey) { mutableStateOf(cached("identityType", existingDraft?.customer?.identityDocumentType ?: existingDraft?.identityDocumentType ?: "nida").ifBlank { "nida" }) }
     var identityNumber by remember(localKey) { mutableStateOf(cached("identityNumber", existingDraft?.customer?.identityDocumentNumber ?: existingDraft?.identityDocumentNumber)) }
 
-    var businessType by remember(localKey) { mutableStateOf(cached("businessType", existingDraft?.business?.businessType ?: existingDraft?.businessType ?: "small").ifBlank { "small" }) }
     var businessName by remember(localKey) { mutableStateOf(cached("businessName", existingDraft?.business?.businessName ?: existingDraft?.businessName)) }
     var monthlyRevenueEstimate by remember(localKey) { mutableStateOf(cached("monthlyRevenueEstimate", (existingDraft?.business?.monthlyRevenueEstimate ?: existingDraft?.monthlyRevenueEstimate)?.toLong()?.toString())) }
     var takeawayAmount by remember(localKey) { mutableStateOf(cached("takeawayAmount", (existingDraft?.business?.currentTakeawayAmount ?: existingDraft?.currentTakeawayAmount)?.toLong()?.toString())) }
@@ -227,19 +271,109 @@ fun CustomerOnboardingScreen(
     var pendingLocationTarget by remember { mutableStateOf<LocationTarget?>(null) }
     var showLocationServicesOverlay by remember { mutableStateOf(false) }
     var pendingEvidenceTarget by remember { mutableStateOf<EvidenceTarget?>(null) }
+    var pendingEvidenceUri by remember { mutableStateOf<Uri?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
+    var retryOverlay by remember { mutableStateOf<RateLimitOverlayState?>(null) }
+    var retryCountdownSeconds by remember { mutableStateOf(0) }
+    val sectionStatuses = remember(localKey) { mutableStateMapOf<OnboardingSection, SectionSaveStatus>() }
 
-    fun isBusinessCustomer(): Boolean = businessType == "small" || businessType == "medium"
+    LaunchedEffect(retryOverlay) {
+        val overlay = retryOverlay ?: return@LaunchedEffect
+        retryCountdownSeconds = overlay.retryAfterSeconds
+        while (retryCountdownSeconds > 0) {
+            delay(1000)
+            retryCountdownSeconds -= 1
+        }
+    }
+
     fun digitsOnly(value: String): String = value.filter { it.isDigit() }
     fun numberOrNull(value: String): Double? = value.trim().replace(",", "").takeIf { it.isNotBlank() }?.toDoubleOrNull()
     fun intOrNull(value: String): Int? = value.trim().replace(",", "").takeIf { it.isNotBlank() }?.toIntOrNull()
+    fun accuracyMetersForApi(value: Double?): Int? = value?.takeIf { it.isFinite() }?.roundToInt()?.coerceAtLeast(0)
+    fun accuracyTextPart(value: Double?): RequestBody? = accuracyMetersForApi(value)?.toString()?.toRequestBody("text/plain".toMediaTypeOrNull())
     fun isValidPhone(value: String): Boolean = digitsOnly(value).length in 9..15
     fun isValidAmount(value: String): Boolean = value.isBlank() || (numberOrNull(value) != null && (numberOrNull(value) ?: 0.0) >= 0.0)
     fun isValidAgeMonths(value: String): Boolean = value.isBlank() || ((intOrNull(value) ?: -1) in 0..1200)
-    fun canSyncDraftToServer(): Boolean = fullName.trim().length >= 2 && isValidPhone(phone) && businessType in setOf("small", "medium", "employment")
+    fun canSyncDraftToServer(): Boolean = fullName.trim().length >= 2 && isValidPhone(phone) && (businessType != "")
+
+    fun showToast(message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
+
+    fun retryAfterSeconds(response: Response<*>): Int {
+        val headerSeconds = response.headers()["Retry-After"]?.trim()?.toIntOrNull()
+        return (headerSeconds ?: 30).coerceIn(1, 300)
+    }
+
+    fun showRateLimit(action: String, response: Response<*>) {
+        val seconds = retryAfterSeconds(response)
+        retryOverlay = RateLimitOverlayState(action = action, retryAfterSeconds = seconds)
+        showToast("Too many requests. Please retry after $seconds seconds.")
+    }
+
+    suspend fun <T> apiCallWithOneRetry(action: String, call: suspend () -> Response<T>): Response<T> {
+        val first = call()
+        if (first.code() != 429) return first
+        val waitSeconds = retryAfterSeconds(first)
+        showToast("Too many requests while $action. Retrying once...")
+        delay(waitSeconds.coerceAtMost(5) * 1000L)
+        val second = call()
+        if (second.code() == 429) showRateLimit(action, second)
+        return second
+    }
+
+    fun statusOf(section: OnboardingSection): SectionSaveStatus {
+        sectionStatuses[section]?.let { return it }
+        val cachedStatus = cache.firstNonBlank(localLookupKeys, "section.${section.name}.status")
+        return cachedStatus?.let { runCatching { SectionSaveStatus.valueOf(it) }.getOrNull() } ?: SectionSaveStatus.Empty
+    }
+
+    fun setSectionStatus(section: OnboardingSection, status: SectionSaveStatus, message: String? = null) {
+        sectionStatuses[section] = status
+        listOfNotNull(localKey, clientUuid, existingDraft?.clientUuid, savedOnboardingId?.toString()).distinct().forEach { key ->
+            cache.put(key, "section.${section.name}.status", status.name)
+            cache.put(key, "section.${section.name}.error", message)
+        }
+    }
+
+    fun selectSection(section: OnboardingSection) {
+        currentSection = section
+        successMessage = null
+        errorMessage = cache.firstNonBlank(localLookupKeys, "section.${section.name}.error")?.takeIf { statusOf(section) == SectionSaveStatus.SyncFailed }
+    }
+
+    fun buildDraftRequest(includeLocation: Boolean): CustomerOnboardingDraftRequest = CustomerOnboardingDraftRequest(
+        clientUuid = clientUuid,
+        customer = OnboardingCustomerPayload(
+            fullName = fullName.trim(),
+            phone = digitsOnly(phone),
+            gender = gender,
+            dateOfBirth = null,
+            identityDocumentType = identityType.takeIf { it.isNotBlank() },
+            identityDocumentNumber = identityNumber.trim().ifBlank { null },
+            address = null
+        ),
+        business = OnboardingBusinessPayload(
+            businessName = if (isBusinessCustomer()) businessName.trim().ifBlank { null } else null,
+            businessType = businessType,
+            businessLocation = null,
+            monthlyRevenueEstimate = if (isBusinessCustomer()) numberOrNull(monthlyRevenueEstimate) else null,
+            currentTakeawayAmount = if (businessType == "employment") numberOrNull(takeawayAmount) else null,
+            businessAgeMonths = intOrNull(businessAgeMonths)
+        ),
+        location = OnboardingLocationRequestPayload(
+            businessLatitude = if (includeLocation) businessLatitude else null,
+            businessLongitude = if (includeLocation) businessLongitude else null,
+            businessAccuracyM = null,
+            homeLatitude = if (includeLocation) homeLatitude else null,
+            homeLongitude = if (includeLocation) homeLongitude else null,
+            homeAccuracyM = null
+        ),
+        lastClientUpdatedAt = OffsetDateTime.now().toString()
+    )
 
     fun sectionValidationErrors(section: OnboardingSection): List<String> {
         val errors = mutableListOf<String>()
@@ -251,7 +385,10 @@ fun CustomerOnboardingScreen(
             }
             OnboardingSection.BusinessEmployment -> {
                 if (businessType !in setOf("small", "medium", "employment")) errors += "Select customer type."
-                if (isBusinessCustomer() && monthlyRevenueEstimate.isNotBlank() && !isValidAmount(monthlyRevenueEstimate)) errors += "Monthly revenue estimate must be a valid amount."
+                if (isBusinessCustomer()) {
+                    if (businessName.isBlank()) errors += "Enter the business name."
+                    if (monthlyRevenueEstimate.isNotBlank() && !isValidAmount(monthlyRevenueEstimate)) errors += "Monthly revenue estimate must be a valid amount."
+                }
                 if (businessType == "employment" && takeawayAmount.isNotBlank() && !isValidAmount(takeawayAmount)) errors += "Current takeaway amount must be a valid amount."
                 if (!isValidAgeMonths(businessAgeMonths)) errors += "Business / employment age must be between 0 and 1200 months."
             }
@@ -274,23 +411,57 @@ fun CustomerOnboardingScreen(
     }
 
     fun evidenceKey(target: EvidenceTarget): String = target.guarantorPosition?.let { "g$it.${target.type}" } ?: target.type
-    fun markEvidenceUploaded(target: EvidenceTarget, error: String? = null) {
+
+    fun rememberEvidenceState(target: EvidenceTarget, captured: Boolean, uploaded: Boolean, error: String? = null, localUri: String? = null) {
         val key = evidenceKey(target)
-        evidenceStatuses[key] = EvidenceStatus(captured = true, uploaded = error == null, label = target.label, error = error)
-        cache.putBool(localKey, "evidence.$key", error == null)
-        savedOnboardingId?.let { cache.putBool(it.toString(), "evidence.$key", error == null) }
+        evidenceStatuses[key] = EvidenceStatus(
+            captured = captured,
+            uploaded = uploaded,
+            label = target.label,
+            error = error,
+            localUri = localUri
+        )
+        cache.putBool(localKey, "evidence.$key.captured", captured)
+        cache.putBool(localKey, "evidence.$key.uploaded", uploaded)
+        cache.put(localKey, "evidence.$key.error", error)
+        cache.put(localKey, "evidence.$key.uri", localUri)
+        savedOnboardingId?.let { id ->
+            cache.putBool(id.toString(), "evidence.$key.captured", captured)
+            cache.putBool(id.toString(), "evidence.$key.uploaded", uploaded)
+            cache.put(id.toString(), "evidence.$key.error", error)
+            cache.put(id.toString(), "evidence.$key.uri", localUri)
+        }
     }
+
+    fun markEvidenceCaptured(target: EvidenceTarget, localUri: String?) {
+        rememberEvidenceState(target, captured = true, uploaded = false, error = null, localUri = localUri)
+    }
+
+    fun markEvidenceUploaded(target: EvidenceTarget, error: String? = null, localUri: String? = null) {
+        rememberEvidenceState(target, captured = true, uploaded = error == null, error = error, localUri = localUri)
+    }
+
+    fun isEvidenceCaptured(type: String, guarantorPosition: Int? = null): Boolean {
+        val key = guarantorPosition?.let { "g$it.$type" } ?: type
+        val savedIdHasEvidence = savedOnboardingId?.let { cache.getBool(it.toString(), "evidence.$key.captured") || cache.getBool(it.toString(), "evidence.$key") } ?: false
+        return evidenceStatuses[key]?.captured == true || cache.getBool(localKey, "evidence.$key.captured") || cache.getBool(localKey, "evidence.$key") || savedIdHasEvidence
+    }
+
     fun isEvidenceUploaded(type: String, guarantorPosition: Int? = null): Boolean {
         val key = guarantorPosition?.let { "g$it.$type" } ?: type
-        val savedIdHasEvidence = savedOnboardingId?.let { cache.getBool(it.toString(), "evidence.$key") } ?: false
-        return evidenceStatuses[key]?.uploaded == true || cache.getBool(localKey, "evidence.$key") || savedIdHasEvidence
+        val savedIdHasEvidence = savedOnboardingId?.let { cache.getBool(it.toString(), "evidence.$key.uploaded") || cache.getBool(it.toString(), "evidence.$key") } ?: false
+        return evidenceStatuses[key]?.uploaded == true || cache.getBool(localKey, "evidence.$key.uploaded") || cache.getBool(localKey, "evidence.$key") || savedIdHasEvidence
     }
 
     fun evidenceStatusFor(target: EvidenceTarget): EvidenceStatus {
         val key = evidenceKey(target)
-        val uploaded = isEvidenceUploaded(target.type, target.guarantorPosition)
         val live = evidenceStatuses[key]
-        return live ?: EvidenceStatus(captured = uploaded, uploaded = uploaded, label = target.label)
+        if (live != null) return live
+        val uploaded = isEvidenceUploaded(target.type, target.guarantorPosition)
+        val captured = uploaded || isEvidenceCaptured(target.type, target.guarantorPosition)
+        val localUri = cache.get(localKey, "evidence.$key.uri")?.takeIf { it.isNotBlank() }
+        val error = cache.get(localKey, "evidence.$key.error")?.takeIf { it.isNotBlank() }
+        return EvidenceStatus(captured = captured, uploaded = uploaded, label = target.label, error = error, localUri = localUri)
     }
 
     fun cacheCurrentState() {
@@ -355,7 +526,7 @@ fun CustomerOnboardingScreen(
             return localLookupKeys.firstNotNullOfOrNull { key -> cache.get(key, "$prefix.$field")?.toDoubleOrNull() } ?: fallback
         }
         return GuarantorFormState(
-            id = cache.get(localKey, "$prefix.id")?.toIntOrNull() ?: dto?.id,
+            id = localLookupKeys.firstNotNullOfOrNull { key -> cache.get(key, "$prefix.id")?.toIntOrNull() } ?: dto?.id,
             clientUuid = c("clientUuid", dto?.clientUuid ?: UUID.randomUUID().toString()).ifBlank { UUID.randomUUID().toString() },
             fullName = c("fullName", dto?.fullName),
             phone = c("phone", dto?.phone),
@@ -373,7 +544,10 @@ fun CustomerOnboardingScreen(
             homeAccuracyM = d("homeAccuracyM", dto?.homeAccuracyM),
             workplaceLatitude = d("workplaceLatitude", dto?.workplaceLatitude),
             workplaceLongitude = d("workplaceLongitude", dto?.workplaceLongitude),
-            workplaceAccuracyM = d("workplaceAccuracyM", dto?.workplaceAccuracyM)
+            workplaceAccuracyM = d("workplaceAccuracyM", dto?.workplaceAccuracyM),
+            collateralLatitude = d("collateralLatitude"),
+            collateralLongitude = d("collateralLongitude"),
+            collateralAccuracyM = d("collateralAccuracyM")
         )
     }
 
@@ -445,12 +619,40 @@ fun CustomerOnboardingScreen(
 
     fun textPart(value: String): RequestBody = value.toRequestBody("text/plain".toMediaTypeOrNull())
 
-    fun bitmapPart(bitmap: Bitmap, name: String): MultipartBody.Part {
-        val stream = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 86, stream)
-        val body = stream.toByteArray().toRequestBody("image/jpeg".toMediaTypeOrNull())
-        return MultipartBody.Part.createFormData("file", "$name.jpg", body)
+    fun safeEvidenceFileName(name: String): String = name.replace(Regex("[^A-Za-z0-9_-]"), "_")
+
+    fun createEvidenceCaptureUri(target: EvidenceTarget): Uri {
+        val evidenceDir = File(context.cacheDir, "evidence").apply { mkdirs() }
+        val file = File(evidenceDir, "${safeEvidenceFileName(evidenceKey(target))}_${System.currentTimeMillis()}.jpg")
+        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
+
+    fun sampledEvidenceBytes(uri: Uri, maxSide: Int = 1600): ByteArray {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while ((bounds.outWidth / sample) > maxSide || (bounds.outHeight / sample) > maxSide) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
+        val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: throw IllegalStateException("Camera file could not be decoded for upload: $uri")
+        var quality = 84
+        var bytes: ByteArray
+        do {
+            val stream = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
+            bytes = stream.toByteArray()
+            quality -= 10
+        } while (bytes.size > 4_800_000 && quality >= 54)
+        return bytes
+    }
+
+    fun uriEvidencePart(uri: Uri, name: String): MultipartBody.Part {
+        val bytes = sampledEvidenceBytes(uri)
+        val body = bytes.toRequestBody("image/jpeg".toMediaTypeOrNull())
+        return MultipartBody.Part.createFormData("file", "${safeEvidenceFileName(name)}.jpg", body)
+    }
+
+    fun capturedAtForApi(): String = LocalDateTime.now().withNano(0).toString()
 
     fun hasPermission(permission: String): Boolean = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     fun hasLocationPermission(): Boolean = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) || hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -546,75 +748,80 @@ fun CustomerOnboardingScreen(
         }
     }
 
-    fun readableApiError(raw: String?): String? {
-        if (raw.isNullOrBlank()) return null
-        return when {
-            raw.contains("current_takeaway_amount", ignoreCase = true) -> "Current takeaway amount is required for employment customers."
-            raw.contains("identity_document", ignoreCase = true) -> "Check the identity document details."
-            raw.contains("phone", ignoreCase = true) -> "Check the customer phone number."
-            raw.contains("business_type", ignoreCase = true) -> "Select a valid customer type."
-            else -> null
-        }
+    fun apiErrorDetails(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val root = JsonParser.parseString(raw)
+            if (!root.isJsonObject) return@runCatching listOf(raw.take(1600))
+            val obj = root.asJsonObject
+            val lines = mutableListOf<String>()
+            obj.get("message")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }?.let { lines += it }
+            obj.getAsJsonObject("errors")?.entrySet()?.forEach { entry ->
+                val field = entry.key
+                val value = entry.value
+                when {
+                    value.isJsonArray -> value.asJsonArray.forEach { item ->
+                        if (item.isJsonPrimitive) lines += "$field: ${item.asString}"
+                    }
+                    value.isJsonPrimitive -> lines += "$field: ${value.asString}"
+                }
+            }
+            if (lines.isEmpty()) listOf(raw.take(1600)) else lines.distinct()
+        }.getOrElse { listOf(raw.take(1600)) }
     }
 
-    fun friendlyApiError(code: Int, raw: String? = null): String {
-        return when (code) {
-            401 -> "Your session has expired. Please sign in again, then continue this saved draft."
-            403 -> "You do not have permission to perform this action."
-            422 -> readableApiError(raw) ?: "Some details need correction. Review the highlighted section and try again."
-            in 500..599 -> "The server is temporarily unavailable. Your draft is saved on this device."
-            else -> readableApiError(raw) ?: "The request could not be completed. Your draft remains saved."
+    fun friendlyApiError(code: Int, raw: String? = null, action: String = "Request"): String {
+        val details = apiErrorDetails(raw)
+        val heading = when (code) {
+            401 -> "Your session has expired while running: $action. Please sign in again, then continue this saved draft."
+            403 -> "$action failed: you do not have permission."
+            422 -> "$action failed validation."
+            429 -> "$action is temporarily paused because there are too many requests. Wait for the countdown, then retry."
+            in 500..599 -> "$action failed because the server is unavailable. Your draft remains saved on this device."
+            else -> "$action failed with HTTP $code."
         }
+        return buildString {
+            append(heading)
+            if (details.isNotEmpty()) {
+                append("\n\nServer details:\n")
+                details.forEach { append("• ").append(it).append('\n') }
+            }
+            if (!raw.isNullOrBlank()) {
+                append("\nRaw response:\n")
+                append(raw.take(2000))
+            }
+        }.trim()
+    }
+
+    fun localFailure(action: String, e: Throwable): String {
+        return "$action failed locally: ${e.javaClass.simpleName}: ${e.message ?: "No extra message"}"
     }
 
     suspend fun persistDraftAndSection(): Boolean {
         cacheCurrentState()
+        var serverSyncHadError = false
+        fun registerSyncError(message: String) {
+            serverSyncHadError = true
+            errorMessage = message
+        }
 
         val authHeader = sessionManager.getAuthHeader()
         if (authHeader == null) {
-            // Keep section ownership with the app: local draft remains available even before sync.
             return true
         }
 
         if (!canSyncDraftToServer()) {
-            // Section can still be saved locally. The server draft is created once customer name + phone are valid.
             return true
         }
 
-        val request = CustomerOnboardingDraftRequest(
-            clientUuid = clientUuid,
-            customer = OnboardingCustomerPayload(
-                fullName = fullName.trim(),
-                phone = digitsOnly(phone),
-                gender = gender,
-                dateOfBirth = null,
-                identityDocumentType = identityType.takeIf { it.isNotBlank() },
-                identityDocumentNumber = identityNumber.trim().ifBlank { null },
-                address = null
-            ),
-            business = OnboardingBusinessPayload(
-                businessName = if (isBusinessCustomer()) businessName.trim().ifBlank { null } else null,
-                businessType = businessType,
-                businessLocation = null,
-                monthlyRevenueEstimate = if (isBusinessCustomer()) numberOrNull(monthlyRevenueEstimate) else null,
-                currentTakeawayAmount = if (businessType == "employment") numberOrNull(takeawayAmount) else null,
-                businessAgeMonths = intOrNull(businessAgeMonths)
-            ),
-            location = OnboardingLocationPayload(
-                businessLatitude = businessLatitude,
-                businessLongitude = businessLongitude,
-                businessAccuracyM = businessAccuracyM,
-                homeLatitude = homeLatitude,
-                homeLongitude = homeLongitude,
-                homeAccuracyM = homeAccuracyM
-            ),
-            lastClientUpdatedAt = OffsetDateTime.now().toString()
-        )
+        val request = buildDraftRequest(includeLocation = currentSection == OnboardingSection.LocationGps || currentSection == OnboardingSection.ReviewSubmit)
 
-        val response = NetworkClient.api.createCustomerOnboarding(authHeader, request)
+        val response = apiCallWithOneRetry("saving onboarding draft") {
+            NetworkClient.api.createCustomerOnboarding(authHeader, request)
+        }
         if (!response.isSuccessful) {
             val rawError = response.errorBody()?.string()
-            errorMessage = friendlyApiError(response.code(), rawError)
+            registerSyncError(friendlyApiError(response.code(), rawError, "Saving onboarding draft"))
             if (response.code() == 401) sessionManager.clear()
             return false
         }
@@ -622,11 +829,13 @@ fun CustomerOnboardingScreen(
         cacheCurrentState()
 
         val onboardingId = savedOnboardingId ?: return true
+        
+        var allSubSyncSucceeded = true
 
-        suspend fun saveCustomerGps(type: String, lat: Double?, lon: Double?, acc: Double?) {
+        suspend fun saveCustomerGps(type: String, lat: Double?, lon: Double?, acc: Double?): Boolean {
             if (lat != null && lon != null) {
-                runCatching {
-                    NetworkClient.api.createGpsVerification(
+                val r = runCatching {
+                    val gpsResponse = NetworkClient.api.createGpsVerification(
                         authHeader,
                         onboardingId,
                         GpsVerificationRequest(
@@ -634,25 +843,35 @@ fun CustomerOnboardingScreen(
                             verificationType = type,
                             latitude = lat,
                             longitude = lon,
-                            accuracyM = acc,
-                            capturedAt = OffsetDateTime.now().toString(),
+                            accuracyM = accuracyMetersForApi(acc),
+                            capturedAt = capturedAtForApi(),
                             verificationStatus = if ((acc ?: 0.0) > 30.0) "flagged" else "verified"
                         )
                     )
+                    if (!gpsResponse.isSuccessful) {
+                        val raw = gpsResponse.errorBody()?.string()
+                        errorMessage = friendlyApiError(gpsResponse.code(), raw, "Syncing $type GPS")
+                        false
+                    } else true
+                }.getOrElse { e ->
+                    errorMessage = localFailure("Syncing $type GPS", e)
+                    false
                 }
+                return r
             }
+            return true
         }
 
-        if (currentSection == OnboardingSection.LocationGps || currentSection == OnboardingSection.ReviewSubmit) {
-            saveCustomerGps("customer_home", homeLatitude, homeLongitude, homeAccuracyM)
-            saveCustomerGps("customer_business", businessLatitude, businessLongitude, businessAccuracyM)
+        if (currentSection == OnboardingSection.LocationGps || statusOf(OnboardingSection.LocationGps) != SectionSaveStatus.Synced) {
+            if (!saveCustomerGps("customer_home", homeLatitude, homeLongitude, homeAccuracyM)) allSubSyncSucceeded = false
+            if (!saveCustomerGps("customer_business", businessLatitude, businessLongitude, businessAccuracyM)) allSubSyncSucceeded = false
         }
 
-        suspend fun saveGuarantor(position: Int, g: GuarantorFormState): GuarantorFormState {
+        suspend fun saveGuarantor(position: Int, g: GuarantorFormState): Pair<GuarantorFormState, Boolean> {
             val hasAnyDetails = listOf(g.fullName, g.phone, g.relationship, g.address, g.identityNumber, g.workplaceName, g.workplaceAddress, g.collateralDescription, g.collateralValue).any { it.isNotBlank() } ||
                 listOf(g.homeLatitude, g.workplaceLatitude, g.collateralLatitude).any { it != null }
-            if (!hasAnyDetails) return g
-            if (g.fullName.trim().length < 2 || !isValidPhone(g.phone)) return g
+            if (!hasAnyDetails) return g to true
+            if (g.fullName.trim().length < 2 || !isValidPhone(g.phone)) return g to true
 
             val r = NetworkClient.api.createGuarantor(
                 authHeader,
@@ -668,26 +887,31 @@ fun CustomerOnboardingScreen(
                     identityNumber = g.identityNumber.trim().ifBlank { null },
                     homeLatitude = g.homeLatitude,
                     homeLongitude = g.homeLongitude,
-                    homeAccuracyM = g.homeAccuracyM,
+                    homeAccuracyM = accuracyMetersForApi(g.homeAccuracyM),
                     workplaceName = g.workplaceName.trim().ifBlank { null },
                     workplaceType = g.workplaceType.takeIf { it.isNotBlank() },
                     workplaceAddress = g.workplaceAddress.trim().ifBlank { null },
                     workplaceLatitude = g.workplaceLatitude,
                     workplaceLongitude = g.workplaceLongitude,
-                    workplaceAccuracyM = g.workplaceAccuracyM,
+                    workplaceAccuracyM = accuracyMetersForApi(g.workplaceAccuracyM),
                     collateralDescription = g.collateralDescription.trim().ifBlank { null },
                     collateralValue = numberOrNull(g.collateralValue)
                 )
             )
-            if (!r.isSuccessful) return g
+            if (!r.isSuccessful) {
+                val raw = r.errorBody()?.string()
+                errorMessage = friendlyApiError(r.code(), raw, "Saving guarantor $position")
+                return g to false
+            }
             val saved = r.body()?.data
             val withId = g.copy(id = saved?.id ?: g.id)
             val gid = withId.id
+            var gpsOk = true
             if (gid != null) {
-                suspend fun saveGuarantorGps(type: String, lat: Double?, lon: Double?, acc: Double?) {
+                suspend fun saveGuarantorGps(type: String, lat: Double?, lon: Double?, acc: Double?): Boolean {
                     if (lat != null && lon != null) {
-                        runCatching {
-                            NetworkClient.api.createGpsVerification(
+                        return runCatching {
+                            val gpsResponse = NetworkClient.api.createGpsVerification(
                                 authHeader,
                                 onboardingId,
                                 GpsVerificationRequest(
@@ -696,53 +920,75 @@ fun CustomerOnboardingScreen(
                                     verificationType = type,
                                     latitude = lat,
                                     longitude = lon,
-                                    accuracyM = acc,
-                                    capturedAt = OffsetDateTime.now().toString(),
+                                    accuracyM = accuracyMetersForApi(acc),
+                                    capturedAt = capturedAtForApi(),
                                     verificationStatus = if ((acc ?: 0.0) > 30.0) "flagged" else "verified"
                                 )
                             )
+                            if (!gpsResponse.isSuccessful) {
+                                val raw = gpsResponse.errorBody()?.string()
+                                errorMessage = friendlyApiError(gpsResponse.code(), raw, "Syncing guarantor $position $type GPS")
+                                false
+                            } else true
+                        }.getOrElse { e ->
+                            errorMessage = localFailure("Syncing guarantor $position $type GPS", e)
+                            false
                         }
                     }
+                    return true
                 }
-                saveGuarantorGps("guarantor_home", withId.homeLatitude, withId.homeLongitude, withId.homeAccuracyM)
-                saveGuarantorGps("guarantor_workplace", withId.workplaceLatitude, withId.workplaceLongitude, withId.workplaceAccuracyM)
-                saveGuarantorGps("collateral_location", withId.collateralLatitude, withId.collateralLongitude, withId.collateralAccuracyM)
+                if (!saveGuarantorGps("guarantor_home", withId.homeLatitude, withId.homeLongitude, withId.homeAccuracyM)) gpsOk = false
+                if (!saveGuarantorGps("guarantor_workplace", withId.workplaceLatitude, withId.workplaceLongitude, withId.workplaceAccuracyM)) gpsOk = false
+                if (!saveGuarantorGps("collateral_location", withId.collateralLatitude, withId.collateralLongitude, withId.collateralAccuracyM)) gpsOk = false
             }
-            return withId
+            return withId to gpsOk
         }
 
-        if (isBusinessCustomer() && (currentSection == OnboardingSection.Guarantors || currentSection == OnboardingSection.GuarantorEvidences || currentSection == OnboardingSection.ReviewSubmit)) {
-            guarantor1 = saveGuarantor(1, guarantor1)
-            guarantor2 = saveGuarantor(2, guarantor2)
+        if (isBusinessCustomer() && (currentSection == OnboardingSection.Guarantors || statusOf(OnboardingSection.Guarantors) != SectionSaveStatus.Synced)) {
+            val (g1, ok1) = saveGuarantor(1, guarantor1)
+            guarantor1 = g1
+            if (!ok1) allSubSyncSucceeded = false
+            val (g2, ok2) = saveGuarantor(2, guarantor2)
+            guarantor2 = g2
+            if (!ok2) allSubSyncSucceeded = false
             cacheCurrentState()
         }
 
-        return true
+        return !serverSyncHadError && allSubSyncSucceeded
     }
 
     fun saveSection(moveNext: Boolean = false) {
+        val sectionBeingSaved = currentSection
         scope.launch {
             isSaving = true
             errorMessage = null
             successMessage = null
             try {
-                val validationErrors = if (moveNext) sectionValidationErrors(currentSection) else emptyList()
+                val validationErrors = if (moveNext) sectionValidationErrors(sectionBeingSaved) else emptyList()
                 if (validationErrors.isNotEmpty()) {
+                    setSectionStatus(sectionBeingSaved, SectionSaveStatus.LocalSaved, validationErrors.joinToString("\n"))
                     errorMessage = validationErrors.joinToString("\n")
                     return@launch
                 }
-                if (persistDraftAndSection()) {
-                    if (moveNext) currentSection = nextSection()
+                setSectionStatus(sectionBeingSaved, SectionSaveStatus.LocalSaved)
+                val synced = persistDraftAndSection()
+                if (synced) {
+                    setSectionStatus(sectionBeingSaved, SectionSaveStatus.Synced)
                     successMessage = if (savedOnboardingId == null) "Section saved on this device." else "Section saved and synced."
+                } else {
+                    setSectionStatus(sectionBeingSaved, SectionSaveStatus.SyncFailed, errorMessage)
+                    successMessage = "Section saved on this device. Sync issue is kept on this section for review."
                 }
+                if (moveNext) selectSection(nextSection())
             } catch (e: Exception) {
-                errorMessage = "Section was saved on this device but could not sync. Try again when the connection is stable."
+                val details = localFailure("Saving section", e)
+                setSectionStatus(sectionBeingSaved, SectionSaveStatus.SyncFailed, details)
+                errorMessage = details
             } finally {
                 isSaving = false
             }
         }
     }
-
 
     fun saveAndClose() {
         scope.launch {
@@ -750,7 +996,10 @@ fun CustomerOnboardingScreen(
             errorMessage = null
             successMessage = null
             try {
-                persistDraftAndSection()
+                setSectionStatus(currentSection, SectionSaveStatus.LocalSaved)
+                persistDraftAndSection().also { synced ->
+                    if (synced) setSectionStatus(currentSection, SectionSaveStatus.Synced) else setSectionStatus(currentSection, SectionSaveStatus.SyncFailed, errorMessage)
+                }
                 onCancel()
             } catch (e: Exception) {
                 cacheCurrentState()
@@ -761,22 +1010,140 @@ fun CustomerOnboardingScreen(
         }
     }
 
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+    suspend fun ensureServerDraftIdForSync(action: String): Boolean {
+        cacheCurrentState()
+        if (savedOnboardingId != null) return true
+        val authHeader = sessionManager.getAuthHeader() ?: run {
+            errorMessage = "Cannot sync while signed out. Your draft is saved on this device; sign in and retry $action."
+            return false
+        }
+        if (!canSyncDraftToServer()) {
+            errorMessage = "Cannot sync yet. Enter customer full name, a valid phone number, and customer type before $action."
+            return false
+        }
+        val response = apiCallWithOneRetry(action) {
+            NetworkClient.api.createCustomerOnboarding(authHeader, buildDraftRequest(includeLocation = false))
+        }
+        if (!response.isSuccessful) {
+            val raw = response.errorBody()?.string()
+            errorMessage = friendlyApiError(response.code(), raw, action)
+            if (response.code() == 401) sessionManager.clear()
+            return false
+        }
+        savedOnboardingId = response.body()?.data?.id ?: savedOnboardingId
+        cacheCurrentState()
+        return savedOnboardingId != null
+    }
+
+    suspend fun syncGuarantorDetailsForEvidence(position: Int): Boolean {
+        val authHeader = sessionManager.getAuthHeader() ?: run {
+            errorMessage = "Cannot sync guarantor $position while signed out. Sign in and retry."
+            return false
+        }
+        if (!ensureServerDraftIdForSync("preparing guarantor $position evidence upload")) return false
+        val onboardingId = savedOnboardingId ?: return false
+        val guarantor = if (position == 1) guarantor1 else guarantor2
+        val validationErrors = mutableListOf<String>()
+        if (guarantor.fullName.trim().length < 2) validationErrors += "Guarantor $position needs a full name before evidence can sync."
+        if (!isValidPhone(guarantor.phone)) validationErrors += "Guarantor $position needs a valid phone number before evidence can sync."
+        if (guarantor.collateralValue.isNotBlank() && !isValidAmount(guarantor.collateralValue)) validationErrors += "Guarantor $position collateral value must be a valid amount."
+        if (validationErrors.isNotEmpty()) {
+            errorMessage = validationErrors.joinToString("\n")
+            setSectionStatus(OnboardingSection.Guarantors, SectionSaveStatus.SyncFailed, errorMessage)
+            return false
+        }
+        val response = apiCallWithOneRetry("saving guarantor $position for evidence upload") {
+            NetworkClient.api.createGuarantor(
+                authHeader,
+                onboardingId,
+                OnboardingGuarantorPayload(
+                    clientUuid = guarantor.clientUuid,
+                    guarantorPosition = position,
+                    fullName = guarantor.fullName.trim(),
+                    phone = digitsOnly(guarantor.phone),
+                    relationship = guarantor.relationship.trim().ifBlank { null },
+                    address = guarantor.address.trim().ifBlank { null },
+                    identityType = guarantor.identityType.takeIf { it.isNotBlank() },
+                    identityNumber = guarantor.identityNumber.trim().ifBlank { null },
+                    homeLatitude = guarantor.homeLatitude,
+                    homeLongitude = guarantor.homeLongitude,
+                    homeAccuracyM = accuracyMetersForApi(guarantor.homeAccuracyM),
+                    workplaceName = guarantor.workplaceName.trim().ifBlank { null },
+                    workplaceType = guarantor.workplaceType.takeIf { it.isNotBlank() },
+                    workplaceAddress = guarantor.workplaceAddress.trim().ifBlank { null },
+                    workplaceLatitude = guarantor.workplaceLatitude,
+                    workplaceLongitude = guarantor.workplaceLongitude,
+                    workplaceAccuracyM = accuracyMetersForApi(guarantor.workplaceAccuracyM),
+                    collateralDescription = guarantor.collateralDescription.trim().ifBlank { null },
+                    collateralValue = numberOrNull(guarantor.collateralValue)
+                )
+            )
+        }
+        if (!response.isSuccessful) {
+            val raw = response.errorBody()?.string()
+            errorMessage = friendlyApiError(response.code(), raw, "Saving guarantor $position")
+            setSectionStatus(OnboardingSection.Guarantors, SectionSaveStatus.SyncFailed, errorMessage)
+            if (response.code() == 401) sessionManager.clear()
+            return false
+        }
+        val saved = response.body()?.data
+        if (position == 1) guarantor1 = guarantor1.copy(id = saved?.id ?: guarantor1.id) else guarantor2 = guarantor2.copy(id = saved?.id ?: guarantor2.id)
+        cacheCurrentState()
+        setSectionStatus(OnboardingSection.Guarantors, SectionSaveStatus.Synced)
+        return true
+    }
+
+    fun evidenceSectionFor(target: EvidenceTarget): OnboardingSection = if (target.guarantorPosition == null) OnboardingSection.CustomerEvidences else OnboardingSection.GuarantorEvidences
+
+    fun markEvidenceSectionAfterUpload(target: EvidenceTarget, uploadedSuccessfully: Boolean, error: String? = null) {
+        val section = evidenceSectionFor(target)
+        if (!uploadedSuccessfully) {
+            setSectionStatus(section, SectionSaveStatus.SyncFailed, error)
+            return
+        }
+        val allUploaded = if (section == OnboardingSection.CustomerEvidences) {
+            requiredCustomerEvidenceTypes().all { isEvidenceUploaded(it.type, it.guarantorPosition) || (it.type == target.type && it.guarantorPosition == target.guarantorPosition) }
+        } else {
+            (1..2).flatMap { requiredGuarantorEvidenceTargets(it) }.all { isEvidenceUploaded(it.type, it.guarantorPosition) || (it.type == target.type && it.guarantorPosition == target.guarantorPosition) }
+        }
+        setSectionStatus(section, if (allUploaded) SectionSaveStatus.Synced else SectionSaveStatus.LocalSaved)
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val target = pendingEvidenceTarget
+        val uri = pendingEvidenceUri
         pendingEvidenceTarget = null
-        if (bitmap == null || target == null) return@rememberLauncherForActivityResult
+        pendingEvidenceUri = null
+        if (target == null || uri == null) return@rememberLauncherForActivityResult
+        if (!success) {
+            errorMessage = "Camera did not return a photo for ${target.label}. Try again."
+            return@rememberLauncherForActivityResult
+        }
+        markEvidenceCaptured(target, uri.toString())
+        setSectionStatus(evidenceSectionFor(target), SectionSaveStatus.LocalSaved)
         scope.launch {
             isSaving = true
             errorMessage = null
             successMessage = null
             try {
-                if (!persistDraftAndSection()) return@launch
+                if (!ensureServerDraftIdForSync("uploading ${target.label}")) {
+                    val msg = errorMessage ?: "The photo is saved on this device, but the server draft is not ready yet."
+                    markEvidenceUploaded(target, msg, uri.toString())
+                    markEvidenceSectionAfterUpload(target, uploadedSuccessfully = false, error = msg)
+                    return@launch
+                }
                 val authHeader = sessionManager.getAuthHeader() ?: run {
-                    errorMessage = "Session expired. Please login again."
+                    val msg = "Session expired before uploading ${target.label}. The photo is kept on this device. Sign in and retake/sync it."
+                    markEvidenceUploaded(target, msg, uri.toString())
+                    markEvidenceSectionAfterUpload(target, uploadedSuccessfully = false, error = msg)
+                    errorMessage = msg
                     return@launch
                 }
                 val onboardingId = savedOnboardingId ?: run {
-                    errorMessage = "Enter customer name and phone, then save before capturing evidence."
+                    val msg = "Cannot upload ${target.label}: the server draft has no onboarding id yet. Enter customer name and phone, then save again."
+                    markEvidenceUploaded(target, msg, uri.toString())
+                    markEvidenceSectionAfterUpload(target, uploadedSuccessfully = false, error = msg)
+                    errorMessage = msg
                     return@launch
                 }
 
@@ -789,53 +1156,76 @@ fun CustomerOnboardingScreen(
                     else -> Triple(null, null, null)
                 }
 
+                val filePart = uriEvidencePart(uri, target.type)
                 val (lat, lon, acc) = locationForEvidence()
                 val response = if (target.guarantorPosition == null) {
-                    NetworkClient.api.uploadCustomerOnboardingEvidence(
-                        authHeader,
-                        onboardingId,
-                        bitmapPart(bitmap, target.type),
-                        textPart(target.type),
-                        textPart(UUID.randomUUID().toString()),
-                        textPart(OffsetDateTime.now().toString()),
-                        lat?.toString()?.let { textPart(it) },
-                        lon?.toString()?.let { textPart(it) },
-                        acc?.toString()?.let { textPart(it) },
-                        textPart(target.label)
-                    )
+                    apiCallWithOneRetry("uploading ${target.label}") {
+                        NetworkClient.api.uploadCustomerOnboardingEvidence(
+                            authHeader,
+                            onboardingId,
+                            filePart,
+                            textPart(target.type),
+                            textPart(UUID.randomUUID().toString()),
+                            textPart(capturedAtForApi()),
+                            lat?.toString()?.let { textPart(it) },
+                            lon?.toString()?.let { textPart(it) },
+                            accuracyTextPart(acc),
+                            textPart("Captured in CreditOps app: ${target.label}")
+                        )
+                    }
                 } else {
-                    val guarantor = if (target.guarantorPosition == 1) guarantor1 else guarantor2
+                    val position = target.guarantorPosition
+                    var guarantor = if (position == 1) guarantor1 else guarantor2
+                    if (guarantor.id == null) {
+                        if (!syncGuarantorDetailsForEvidence(position)) {
+                            val msg = errorMessage ?: "Cannot upload ${target.label}: guarantor $position is not synced yet."
+                            markEvidenceUploaded(target, msg, uri.toString())
+                            markEvidenceSectionAfterUpload(target, uploadedSuccessfully = false, error = msg)
+                            return@launch
+                        }
+                        guarantor = if (position == 1) guarantor1 else guarantor2
+                    }
                     val guarantorId = guarantor.id ?: run {
-                        errorMessage = "Save guarantor ${target.guarantorPosition} before capturing this evidence."
+                        val msg = "Cannot upload ${target.label}: guarantor $position has no server id after sync."
+                        markEvidenceUploaded(target, msg, uri.toString())
+                        markEvidenceSectionAfterUpload(target, uploadedSuccessfully = false, error = msg)
+                        errorMessage = msg
                         return@launch
                     }
-                    NetworkClient.api.uploadGuarantorEvidence(
-                        authHeader,
-                        onboardingId,
-                        guarantorId,
-                        bitmapPart(bitmap, target.type),
-                        textPart(target.type),
-                        textPart(UUID.randomUUID().toString()),
-                        textPart(OffsetDateTime.now().toString()),
-                        lat?.toString()?.let { textPart(it) },
-                        lon?.toString()?.let { textPart(it) },
-                        acc?.toString()?.let { textPart(it) },
-                        textPart(target.label)
-                    )
+                    apiCallWithOneRetry("uploading ${target.label}") {
+                        NetworkClient.api.uploadGuarantorEvidence(
+                            authHeader,
+                            onboardingId,
+                            guarantorId,
+                            filePart,
+                            textPart(target.type),
+                            textPart(UUID.randomUUID().toString()),
+                            textPart(capturedAtForApi()),
+                            lat?.toString()?.let { textPart(it) },
+                            lon?.toString()?.let { textPart(it) },
+                            accuracyTextPart(acc),
+                            textPart("Captured in CreditOps app: ${target.label}")
+                        )
+                    }
                 }
 
                 if (response.isSuccessful) {
-                    markEvidenceUploaded(target)
+                    markEvidenceUploaded(target, localUri = uri.toString())
+                    markEvidenceSectionAfterUpload(target, uploadedSuccessfully = true)
                     successMessage = "${target.label} captured and synced."
                 } else {
-                    markEvidenceUploaded(target, "Sync failed")
                     val rawError = response.errorBody()?.string()
-                    errorMessage = friendlyApiError(response.code(), rawError)
+                    val details = friendlyApiError(response.code(), rawError, "Uploading ${target.label}")
+                    markEvidenceUploaded(target, details, uri.toString())
+                    markEvidenceSectionAfterUpload(target, uploadedSuccessfully = false, error = details)
+                    errorMessage = details
                     if (response.code() == 401) sessionManager.clear()
                 }
             } catch (e: Exception) {
-                markEvidenceUploaded(target, "Sync failed")
-                errorMessage = "Evidence could not sync. Check your connection and try again."
+                val details = localFailure("Uploading ${target.label}", e)
+                markEvidenceUploaded(target, details, uri.toString())
+                markEvidenceSectionAfterUpload(target, uploadedSuccessfully = false, error = details)
+                errorMessage = details
             } finally {
                 isSaving = false
             }
@@ -843,37 +1233,31 @@ fun CustomerOnboardingScreen(
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) cameraLauncher.launch(null) else errorMessage = "Camera permission is required to capture evidence."
+        if (granted) {
+            val target = pendingEvidenceTarget
+            if (target != null) {
+                val uri = createEvidenceCaptureUri(target)
+                pendingEvidenceUri = uri
+                cameraLauncher.launch(uri)
+            }
+        } else {
+            errorMessage = "Camera permission is required to capture evidence."
+        }
     }
 
     fun requestEvidenceCapture(target: EvidenceTarget) {
         pendingEvidenceTarget = target
-        if (hasPermission(Manifest.permission.CAMERA)) cameraLauncher.launch(null) else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-    }
-
-    fun requiredCustomerEvidenceTypes(): List<EvidenceTarget> {
-        val base = mutableListOf(
-            EvidenceTarget("customer_photo", "Customer photo"),
-            EvidenceTarget("identity_document_front", "ID front"),
-            EvidenceTarget("identity_document_back", "ID back"),
-            EvidenceTarget("home_photo", "Home photo")
-        )
-        if (isBusinessCustomer()) {
-            base.add(EvidenceTarget("business_photo", "Business photo"))
-            base.add(EvidenceTarget("asset_inventory_photo", "Stock / asset photo"))
+        pendingEvidenceUri = null
+        errorMessage = null
+        successMessage = null
+        if (hasPermission(Manifest.permission.CAMERA)) {
+            val uri = createEvidenceCaptureUri(target)
+            pendingEvidenceUri = uri
+            cameraLauncher.launch(uri)
         } else {
-            base.add(EvidenceTarget("salary_slip", "Salary slip"))
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
-        return base
     }
-
-    fun requiredGuarantorEvidenceTargets(position: Int): List<EvidenceTarget> = listOf(
-        EvidenceTarget("guarantor_identity_document_front", "Guarantor $position ID front", position),
-        EvidenceTarget("guarantor_identity_document_back", "Guarantor $position ID back", position),
-        EvidenceTarget("guarantor_home_photo", "Guarantor $position home photo", position),
-        EvidenceTarget("guarantor_workplace_photo", "Guarantor $position workplace photo", position),
-        EvidenceTarget("guarantor_collateral_photo", "Guarantor $position collateral photo", position)
-    )
 
     fun buildChecklist(): List<Pair<String, Boolean>> {
         val list = mutableListOf<Pair<String, Boolean>>()
@@ -902,7 +1286,7 @@ fun CustomerOnboardingScreen(
         val firstMissing = checklist.firstOrNull { !it.second }
         if (firstMissing != null) {
             errorMessage = "Complete: ${firstMissing.first}."
-            currentSection = OnboardingSection.ReviewSubmit
+            selectSection(OnboardingSection.ReviewSubmit)
             return
         }
         scope.launch {
@@ -913,17 +1297,19 @@ fun CustomerOnboardingScreen(
                 if (!persistDraftAndSection()) return@launch
                 val authHeader = sessionManager.getAuthHeader() ?: return@launch
                 val id = savedOnboardingId ?: return@launch
-                val response = NetworkClient.api.submitCustomerOnboarding(authHeader, id)
+                val response = apiCallWithOneRetry("submitting onboarding") {
+                    NetworkClient.api.submitCustomerOnboarding(authHeader, id)
+                }
                 if (response.isSuccessful) {
                     successMessage = "Submitted for review."
                     onCreated()
                 } else {
                     val rawError = response.errorBody()?.string()
-                    errorMessage = friendlyApiError(response.code(), rawError)
+                    errorMessage = friendlyApiError(response.code(), rawError, "Submitting onboarding")
                     if (response.code() == 401) sessionManager.clear()
                 }
             } catch (e: Exception) {
-                errorMessage = "Submission failed. Check your connection and try again."
+                errorMessage = localFailure("Submitting onboarding", e)
             } finally {
                 isSubmitting = false
             }
@@ -951,33 +1337,38 @@ fun CustomerOnboardingScreen(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
             )
 
-            SectionStepper(selected = currentSection, onSelected = { currentSection = it })
+            SectionStepper(selected = currentSection, statusOf = { statusOf(it) }, onSelected = { selectSection(it) })
 
             when (currentSection) {
                 OnboardingSection.CustomerDetails -> CustomerSection(
                     fullName = fullName,
-                    onFullNameChange = { fullName = it },
+                    onFullNameChange = { fullName = it; setSectionStatus(OnboardingSection.CustomerDetails, SectionSaveStatus.LocalSaved) },
                     phone = phone,
-                    onPhoneChange = { phone = it },
+                    onPhoneChange = { phone = it; setSectionStatus(OnboardingSection.CustomerDetails, SectionSaveStatus.LocalSaved) },
                     gender = gender,
-                    onGenderChange = { gender = it },
+                    onGenderChange = { gender = it; setSectionStatus(OnboardingSection.CustomerDetails, SectionSaveStatus.LocalSaved) },
                     identityType = identityType,
-                    onIdentityTypeChange = { identityType = it },
+                    onIdentityTypeChange = { identityType = it; setSectionStatus(OnboardingSection.CustomerDetails, SectionSaveStatus.LocalSaved) },
                     identityNumber = identityNumber,
-                    onIdentityNumberChange = { identityNumber = it },
+                    onIdentityNumberChange = { identityNumber = it; setSectionStatus(OnboardingSection.CustomerDetails, SectionSaveStatus.LocalSaved) },
                     onNext = { focusManager.moveFocus(FocusDirection.Down) }
                 )
                 OnboardingSection.BusinessEmployment -> BusinessSection(
                     businessType = businessType,
-                    onBusinessTypeChange = { businessType = it; errorMessage = null; successMessage = null },
+                    onBusinessTypeChange = {
+                        businessType = it
+                        setSectionStatus(OnboardingSection.BusinessEmployment, SectionSaveStatus.LocalSaved)
+                        errorMessage = null
+                        successMessage = null
+                    },
                     businessName = businessName,
-                    onBusinessNameChange = { businessName = it },
+                    onBusinessNameChange = { businessName = it; setSectionStatus(OnboardingSection.BusinessEmployment, SectionSaveStatus.LocalSaved) },
                     monthlyRevenueEstimate = monthlyRevenueEstimate,
-                    onMonthlyRevenueEstimateChange = { monthlyRevenueEstimate = it },
+                    onMonthlyRevenueEstimateChange = { monthlyRevenueEstimate = it; setSectionStatus(OnboardingSection.BusinessEmployment, SectionSaveStatus.LocalSaved) },
                     takeawayAmount = takeawayAmount,
-                    onTakeawayAmountChange = { takeawayAmount = it },
+                    onTakeawayAmountChange = { takeawayAmount = it; setSectionStatus(OnboardingSection.BusinessEmployment, SectionSaveStatus.LocalSaved) },
                     businessAgeMonths = businessAgeMonths,
-                    onBusinessAgeMonthsChange = { businessAgeMonths = it },
+                    onBusinessAgeMonthsChange = { businessAgeMonths = it; setSectionStatus(OnboardingSection.BusinessEmployment, SectionSaveStatus.LocalSaved) },
                     onNext = { focusManager.moveFocus(FocusDirection.Down) }
                 )
                 OnboardingSection.LocationGps -> LocationSection(
@@ -988,16 +1379,25 @@ fun CustomerOnboardingScreen(
                     businessLatitude = businessLatitude,
                     businessLongitude = businessLongitude,
                     businessAccuracyM = businessAccuracyM,
-                    onCaptureHome = { requestLocationCapture(LocationTarget("customer_home")) },
-                    onCaptureBusiness = { requestLocationCapture(LocationTarget("customer_business")) }
+                    onCaptureHome = {
+                        requestLocationCapture(LocationTarget("customer_home"))
+                        setSectionStatus(OnboardingSection.LocationGps, SectionSaveStatus.LocalSaved)
+                    },
+                    onCaptureBusiness = {
+                        requestLocationCapture(LocationTarget("customer_business"))
+                        setSectionStatus(OnboardingSection.LocationGps, SectionSaveStatus.LocalSaved)
+                    }
                 )
                 OnboardingSection.Guarantors -> GuarantorSection(
                     businessType = businessType,
                     guarantor1 = guarantor1,
-                    onGuarantor1Change = { guarantor1 = it },
+                    onGuarantor1Change = { guarantor1 = it; setSectionStatus(OnboardingSection.Guarantors, SectionSaveStatus.LocalSaved) },
                     guarantor2 = guarantor2,
-                    onGuarantor2Change = { guarantor2 = it },
-                    onCaptureLocation = { requestLocationCapture(it) },
+                    onGuarantor2Change = { guarantor2 = it; setSectionStatus(OnboardingSection.Guarantors, SectionSaveStatus.LocalSaved) },
+                    onCaptureLocation = {
+                        requestLocationCapture(it)
+                        setSectionStatus(OnboardingSection.Guarantors, SectionSaveStatus.LocalSaved)
+                    },
                     onNext = { focusManager.moveFocus(FocusDirection.Down) }
                 )
                 OnboardingSection.CustomerEvidences -> EvidenceSection(
@@ -1028,7 +1428,7 @@ fun CustomerOnboardingScreen(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
-                    onClick = { if (currentSection == OnboardingSection.CustomerDetails) saveAndClose() else currentSection = previousSection() },
+                    onClick = { if (currentSection == OnboardingSection.CustomerDetails) saveAndClose() else selectSection(previousSection()) },
                     enabled = !isSaving && !isSubmitting,
                     modifier = Modifier.weight(0.9f).height(56.dp),
                     shape = RoundedCornerShape(18.dp)
@@ -1093,6 +1493,63 @@ fun CustomerOnboardingScreen(
                 pendingLocationTarget = null
             }
         )
+    }
+
+    retryOverlay?.let { overlay ->
+        RateLimitOverlay(
+            action = overlay.action,
+            seconds = retryCountdownSeconds,
+            onDismiss = { retryOverlay = null }
+        )
+    }
+}
+
+@Composable
+private fun RateLimitOverlay(
+    action: String,
+    seconds: Int,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 10.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Surface(
+                    modifier = Modifier.size(70.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(36.dp))
+                    }
+                }
+                Text("Too many requests", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                Text(
+                    "CreditOps retried $action once in the background. Please wait before trying again.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    if (seconds > 0) "Retry in ${seconds}s" else "You can retry now",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(18.dp)) {
+                    Text(if (seconds > 0) "Keep waiting" else "Continue", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
     }
 }
 
@@ -1166,7 +1623,11 @@ private fun LocationServicesOverlay(
 }
 
 @Composable
-private fun SectionStepper(selected: OnboardingSection, onSelected: (OnboardingSection) -> Unit) {
+private fun SectionStepper(
+    selected: OnboardingSection,
+    statusOf: (OnboardingSection) -> SectionSaveStatus,
+    onSelected: (OnboardingSection) -> Unit
+) {
     val sections = OnboardingSection.values().toList()
     val currentIndex = sections.indexOf(selected).coerceAtLeast(0)
     val progress = (currentIndex + 1).toFloat() / sections.size.toFloat()
@@ -1196,24 +1657,41 @@ private fun SectionStepper(selected: OnboardingSection, onSelected: (OnboardingS
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             sections.forEachIndexed { index, section ->
                 val active = selected == section
-                val done = index < currentIndex
+                val status = statusOf(section)
+                val done = status == SectionSaveStatus.Synced || status == SectionSaveStatus.LocalSaved
+                val failed = status == SectionSaveStatus.SyncFailed
                 Surface(
                     modifier = Modifier.size(if (active) 32.dp else 28.dp),
                     shape = CircleShape,
                     color = when {
                         active -> MaterialTheme.colorScheme.primary
-                        done -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        status == SectionSaveStatus.Synced -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        status == SectionSaveStatus.LocalSaved -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f)
+                        failed -> MaterialTheme.colorScheme.error.copy(alpha = 0.13f)
                         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                     },
-                    border = BorderStroke(1.dp, if (active || done) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            active -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            failed -> MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                            done -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+                        }
+                    ),
                     onClick = { onSelected(section) }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = if (done) "✓" else "${index + 1}",
+                            text = when {
+                                status == SectionSaveStatus.Synced -> "✓"
+                                status == SectionSaveStatus.LocalSaved -> "•"
+                                failed -> "!"
+                                else -> "${index + 1}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
+                            color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                         )
                     }
                 }
@@ -1235,8 +1713,14 @@ private fun SectionStepper(selected: OnboardingSection, onSelected: (OnboardingS
                 }
             }
         }
+        Text(
+            text = "✓ synced · • saved on device · ! sync issue",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+        )
     }
 }
+
 
 @Composable
 private fun CustomerSection(
@@ -1319,7 +1803,7 @@ private fun GuarantorSection(
     SectionCard(title = "Guarantors") {
         if (businessType == "small" || businessType == "medium") {
             GuarantorEditor(1, guarantor1, onGuarantor1Change, onCaptureLocation, onNext)
-            Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
             GuarantorEditor(2, guarantor2, onGuarantor2Change, onCaptureLocation, onNext)
         } else {
             AssistInfo("Employment customers do not require guarantors. Continue with customer evidence and review.")
@@ -1368,27 +1852,66 @@ private fun EvidenceSection(
 private fun EvidenceCaptureCard(target: EvidenceTarget, status: EvidenceStatus, onCapture: () -> Unit) {
     val uploaded = status.uploaded
     val captured = status.captured
+    val hasError = !status.error.isNullOrBlank()
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, if (uploaded) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
+        border = BorderStroke(
+            1.dp,
+            when {
+                uploaded -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                hasError -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+            }
+        ),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(modifier = Modifier.size(44.dp), shape = CircleShape, color = if (uploaded) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)) {
-                Box(contentAlignment = Alignment.Center) { Icon(if (uploaded) Icons.Default.CheckCircle else Icons.Default.PhotoCamera, contentDescription = null, tint = if (uploaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)) }
+            Surface(
+                modifier = Modifier.size(44.dp),
+                shape = CircleShape,
+                color = when {
+                    uploaded -> MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                    hasError -> MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        when {
+                            uploaded -> Icons.Default.CheckCircle
+                            hasError -> Icons.Default.Error
+                            else -> Icons.Default.PhotoCamera
+                        },
+                        contentDescription = null,
+                        tint = when {
+                            uploaded -> MaterialTheme.colorScheme.primary
+                            hasError -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        }
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(target.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
                     when {
                         uploaded -> "Captured and synced"
+                        captured && hasError -> "Captured, sync failed"
                         captured -> "Captured, sync pending"
                         else -> "Use camera to capture"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
                 )
+                status.error?.takeIf { it.isNotBlank() }?.let { message ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = message.take(900),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
             OutlinedButton(onClick = onCapture, shape = RoundedCornerShape(14.dp)) { Text(if (captured) "Retake" else "Take photo") }
         }
@@ -1499,10 +2022,16 @@ private fun AssistInfo(text: String) {
 @Composable
 private fun MessageCard(text: String, error: Boolean) {
     Surface(shape = RoundedCornerShape(16.dp), color = if (error) MaterialTheme.colorScheme.error.copy(alpha = 0.08f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)) {
-        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Top) {
             Icon(if (error) Icons.Default.Error else Icons.Default.CheckCircle, contentDescription = null, tint = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.width(10.dp))
-            Text(text, color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = text,
+                color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }

@@ -89,3 +89,23 @@ Submission still uses the backend lifecycle:
 `draft -> submitted -> approved -> customer created`
 
 Therefore an onboarding that is submitted successfully appears in the onboarding/drafts review list until approval creates the customer record.
+
+## Local-first sync policy added in Phase 2I
+
+The Android onboarding wizard is now local-first. A section save always writes the values to the device first, then attempts server sync only for the section being saved.
+
+Section | Server sync policy
+--- | ---
+Customer details | Creates/updates the draft through `POST /customer-onboardings` once name, phone, and customer type are valid.
+Business / employment details | Creates/updates the same draft through `POST /customer-onboardings`.
+Location / GPS | Syncs only customer/business GPS using `POST /customer-onboardings/{id}/gps-verifications` after the draft id exists.
+Guarantors | Syncs guarantor details through `POST /customer-onboardings/{id}/guarantors`. Accuracy values are not sent inside the guarantor detail body; GPS accuracy is sent as integer `accuracy_m` in the GPS verification endpoint.
+Customer evidences | Uploads only customer evidence through `POST /customer-onboardings/{id}/evidences`. It does not re-sync guarantor/location sections.
+Guarantor evidences | Uploads only guarantor evidence through `POST /customer-onboardings/{id}/guarantors/{guarantor}/evidences`. If a guarantor has no server id yet, Android syncs that one guarantor detail first, without syncing unrelated sections.
+Review & submit | Performs the full lifecycle validation and submit call.
+
+This prevents one section's validation problem from appearing while the officer is working in another section. Section dots show `✓` when server synced, `•` when saved locally, and `!` when that specific section has a sync problem.
+
+All GPS accuracy values sent to backend endpoints are rounded to integer metres. Multipart evidence upload sends `accuracy_m` as text containing an integer when accuracy is available.
+
+HTTP 429 responses now trigger a user-visible rate-limit flow: the client retries once in the background and, if still rate-limited, shows a countdown overlay based on the server `Retry-After` header.
