@@ -218,7 +218,8 @@ fun EnterpriseTopBar(
     onLogout: () -> Unit,
     onToggleTheme: () -> Unit,
     onNavigateTo: (Screen) -> Unit,
-    showActions: Boolean = true
+    showActions: Boolean = true,
+    customActions: @Composable RowScope.() -> Unit = {}
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
@@ -290,6 +291,7 @@ fun EnterpriseTopBar(
             }
         },
         actions = {
+            customActions()
             if (showActions && onBack == null) {
                 IconButton(onClick = { }) {
                     BadgedBox(badge = { Badge { Text("1") } }) {

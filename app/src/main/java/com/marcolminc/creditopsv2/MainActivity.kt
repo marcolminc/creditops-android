@@ -37,6 +37,8 @@ class MainActivity : ComponentActivity() {
             var selectedOnboardingDraft by remember { mutableStateOf<CustomerOnboardingDto?>(null) }
             var selectedSysAdminUser by remember { mutableStateOf<SysAdminUserUi?>(null) }
             var sysAdminUsersRefreshKey by remember { mutableStateOf(0) }
+            var sysAdminUsersSearchVisible by remember { mutableStateOf(false) }
+            var sysAdminUsersSearchQuery by remember { mutableStateOf("") }
             val globalCustomers = remember { mutableStateListOf<CustomerItemData>() }
             var dashboardLoaded by remember { mutableStateOf(false) }
             var customersRefreshKey by remember { mutableStateOf(0) }
@@ -130,7 +132,22 @@ class MainActivity : ComponentActivity() {
                                     onBack = backAction,
                                     onLogout = logoutAction,
                                     onToggleTheme = toggleThemeAction,
-                                    onNavigateTo = navigateToAction
+                                    onNavigateTo = navigateToAction,
+                                    showActions = currentScreen != Screen.SysAdminUsers,
+                                    customActions = {
+                                        if (currentScreen == Screen.SysAdminUsers) {
+                                            IconButton(onClick = {
+                                                sysAdminUsersSearchVisible = !sysAdminUsersSearchVisible
+                                                if (!sysAdminUsersSearchVisible) sysAdminUsersSearchQuery = ""
+                                            }) {
+                                                Icon(
+                                                    imageVector = if (sysAdminUsersSearchVisible) Icons.Default.Close else Icons.Default.Search,
+                                                    contentDescription = if (sysAdminUsersSearchVisible) "Close search" else "Search users",
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
                                 )
                             },
                             bottomBar = {
@@ -163,6 +180,9 @@ class MainActivity : ComponentActivity() {
                                     )
                                     Screen.SysAdminUsers -> SysAdminUsersScreen(
                                         refreshKey = sysAdminUsersRefreshKey,
+                                        searchVisible = sysAdminUsersSearchVisible,
+                                        searchQuery = sysAdminUsersSearchQuery,
+                                        onSearchQueryChange = { sysAdminUsersSearchQuery = it },
                                         onCreateUser = { currentScreen = Screen.SysAdminCreateUser },
                                         onUserClick = { user ->
                                             selectedSysAdminUser = user

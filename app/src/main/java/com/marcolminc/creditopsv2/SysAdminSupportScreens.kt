@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.*
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -328,6 +330,9 @@ fun SysAdminComingSoonScreen(
 @Composable
 fun SysAdminUsersScreen(
     refreshKey: Int,
+    searchVisible: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onCreateUser: () -> Unit,
     onUserClick: (SysAdminUserUi) -> Unit
 ) {
@@ -339,7 +344,6 @@ fun SysAdminUsersScreen(
     var canLoadMore by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var search by remember { mutableStateOf("") }
     var roleFilter by remember { mutableStateOf<String?>(null) }
     var statusFilter by remember { mutableStateOf<String?>(null) }
     var pinOnly by remember { mutableStateOf(false) }
@@ -359,7 +363,7 @@ fun SysAdminUsersScreen(
                     authorization = auth,
                     perPage = 20,
                     page = targetPage,
-                    search = search.trim().ifBlank { null },
+                    search = searchQuery.trim().ifBlank { null },
                     role = roleFilter,
                     status = statusFilter,
                     mustChangePin = pinOnly.takeIf { it }
@@ -380,89 +384,76 @@ fun SysAdminUsersScreen(
         }
     }
 
-    LaunchedEffect(refreshKey, roleFilter, statusFilter, pinOnly) { loadUsers(reset = true) }
+    LaunchedEffect(refreshKey, roleFilter, statusFilter, pinOnly, searchQuery) {
+        delay(250)
+        loadUsers(reset = true)
+    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                RoleChip("System Admin · Users")
-                Text(
-                    text = "User management",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "List, create, and support user accounts.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
-                )
-            }
-            FilledTonalIconButton(onClick = onCreateUser) {
-                Icon(Icons.Default.PersonAdd, contentDescription = "Create user")
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        OutlinedTextField(
-            value = search,
-            onValueChange = { search = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text("Search name or phone") },
-            trailingIcon = {
-                TextButton(onClick = { loadUsers(reset = true) }) { Text("Search") }
-            }
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .fillMaxSize()
+                .padding(horizontal = 18.dp, vertical = 10.dp)
+                .padding(bottom = 76.dp)
         ) {
-            SupportFilterChip("All", roleFilter == null && statusFilter == null && !pinOnly) {
-                roleFilter = null
-                statusFilter = null
-                pinOnly = false
+            if (searchVisible) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Search by name, phone, branch, or role") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { onSearchQueryChange("") }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp)
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
             }
-            SupportFilterChip("Must change PIN", pinOnly) {
-                pinOnly = true
-                statusFilter = null
-                roleFilter = null
-            }
-            SupportFilterChip("Disabled", statusFilter == "disabled") {
-                statusFilter = "disabled"
-                roleFilter = null
-                pinOnly = false
-            }
-            listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin").forEach { role ->
-                SupportFilterChip(role, roleFilter == role) {
-                    roleFilter = role
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SupportFilterChip("All", roleFilter == null && statusFilter == null && !pinOnly) {
+                    roleFilter = null
                     statusFilter = null
                     pinOnly = false
                 }
+                SupportFilterChip("Must change PIN", pinOnly) {
+                    pinOnly = true
+                    statusFilter = null
+                    roleFilter = null
+                }
+                SupportFilterChip("Disabled", statusFilter == "disabled") {
+                    statusFilter = "disabled"
+                    roleFilter = null
+                    pinOnly = false
+                }
+                listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin").forEach { role ->
+                    SupportFilterChip(role, roleFilter == role) {
+                        roleFilter = role
+                        statusFilter = null
+                        pinOnly = false
+                    }
+                }
             }
-        }
 
-        Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
         error?.let {
             SupportStatusCard(
                 icon = Icons.Default.ErrorOutline,
                 title = it,
-                subtitle = "The support users endpoint must be available to sys_admin.",
+                subtitle = "Check your connection, then try again.",
                 tone = SupportTone.Error,
                 trailing = null
             )
@@ -481,7 +472,7 @@ fun SysAdminUsersScreen(
             SupportEmptyState(
                 icon = Icons.Default.Group,
                 title = "No users found",
-                subtitle = "Try another filter or create a support user."
+                subtitle = "Try another filter or add a user."
             )
         } else {
             Column(
@@ -504,6 +495,18 @@ fun SysAdminUsersScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
             }
+        }
+        }
+
+        FloatingActionButton(
+            onClick = onCreateUser,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 18.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ) {
+            Icon(Icons.Default.PersonAdd, contentDescription = "Create user")
         }
     }
 }
