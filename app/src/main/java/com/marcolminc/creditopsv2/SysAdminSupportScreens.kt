@@ -3,15 +3,19 @@ package com.marcolminc.creditopsv2
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FactCheck
@@ -30,13 +34,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import retrofit2.Response
 
 private data class SupportOverviewState(
     val loading: Boolean = true,
@@ -58,6 +65,36 @@ private data class SupportTicketUi(
 )
 
 private enum class SupportTicketType { ResetPin, DisableDevice, ForceLogout, CreateUser, General }
+
+
+data class SysAdminUserUi(
+    val id: Int,
+    val name: String,
+    val phone: String,
+    val role: String,
+    val status: String,
+    val branchId: Int? = null,
+    val regionId: Int? = null,
+    val branchName: String? = null,
+    val regionName: String? = null,
+    val mustChangePin: Boolean = false,
+    val activeDevices: Int? = null
+) {
+    val isDisabled: Boolean get() = status.lowercase(Locale.ROOT).contains("disabled")
+
+    fun roleLabel(): String = role.replace('_', ' ').uppercase(Locale.ROOT)
+
+    fun scopeLabel(): String {
+        return when {
+            !branchName.isNullOrBlank() -> branchName
+            !regionName.isNullOrBlank() -> regionName
+            branchId != null -> "Branch #$branchId"
+            regionId != null -> "Region #$regionId"
+            role == "sys_admin" -> "Support"
+            else -> "No branch/region"
+        }
+    }
+}
 
 @Composable
 fun SysAdminSupportDashboard(
@@ -285,6 +322,775 @@ fun SysAdminComingSoonScreen(
             lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
         )
     }
+}
+
+
+@Composable
+fun SysAdminUsersScreen(
+    refreshKey: Int,
+    onCreateUser: () -> Unit,
+    onUserClick: (SysAdminUserUi) -> Unit
+) {
+    val context = LocalContext.current
+    val sessionManager = remember { SessionManager(context) }
+    val scope = rememberCoroutineScope()
+    var users by remember { mutableStateOf<List<SysAdminUserUi>>(emptyList()) }
+    var page by remember { mutableStateOf(1) }
+    var canLoadMore by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
+    var roleFilter by remember { mutableStateOf<String?>(null) }
+    var statusFilter by remember { mutableStateOf<String?>(null) }
+    var pinOnly by remember { mutableStateOf(false) }
+
+    fun loadUsers(reset: Boolean) {
+        val auth = sessionManager.getAuthHeader()
+        if (auth == null) {
+            error = "Session expired. Please sign in again."
+            return
+        }
+        loading = true
+        error = null
+        val targetPage = if (reset) 1 else page + 1
+        scope.launch {
+            try {
+                val response = NetworkClient.api.supportUsers(
+                    authorization = auth,
+                    perPage = 20,
+                    page = targetPage,
+                    search = search.trim().ifBlank { null },
+                    role = roleFilter,
+                    status = statusFilter,
+                    mustChangePin = pinOnly.takeIf { it }
+                )
+                if (response.isSuccessful) {
+                    val parsed = supportUsersFromPayload(response.body())
+                    users = if (reset) parsed else users + parsed
+                    page = targetPage
+                    canLoadMore = parsed.size >= 20
+                } else {
+                    error = apiErrorMessage("Could not load users", response)
+                }
+            } catch (e: Exception) {
+                error = "Could not load users: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(refreshKey, roleFilter, statusFilter, pinOnly) { loadUsers(reset = true) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                RoleChip("System Admin · Users")
+                Text(
+                    text = "User management",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "List, create, and support user accounts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                )
+            }
+            FilledTonalIconButton(onClick = onCreateUser) {
+                Icon(Icons.Default.PersonAdd, contentDescription = "Create user")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Search name or phone") },
+            trailingIcon = {
+                TextButton(onClick = { loadUsers(reset = true) }) { Text("Search") }
+            }
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SupportFilterChip("All", roleFilter == null && statusFilter == null && !pinOnly) {
+                roleFilter = null
+                statusFilter = null
+                pinOnly = false
+            }
+            SupportFilterChip("Must change PIN", pinOnly) {
+                pinOnly = true
+                statusFilter = null
+                roleFilter = null
+            }
+            SupportFilterChip("Disabled", statusFilter == "disabled") {
+                statusFilter = "disabled"
+                roleFilter = null
+                pinOnly = false
+            }
+            listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin").forEach { role ->
+                SupportFilterChip(role, roleFilter == role) {
+                    roleFilter = role
+                    statusFilter = null
+                    pinOnly = false
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        error?.let {
+            SupportStatusCard(
+                icon = Icons.Default.ErrorOutline,
+                title = it,
+                subtitle = "The support users endpoint must be available to sys_admin.",
+                tone = SupportTone.Error,
+                trailing = null
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        if (loading && users.isEmpty()) {
+            SupportStatusCard(
+                icon = Icons.Default.Group,
+                title = "Loading users",
+                subtitle = "Fetching support user list.",
+                tone = SupportTone.Tertiary,
+                trailing = null
+            )
+        } else if (users.isEmpty()) {
+            SupportEmptyState(
+                icon = Icons.Default.Group,
+                title = "No users found",
+                subtitle = "Try another filter or create a support user."
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                users.forEach { user ->
+                    SysAdminUserRow(user = user, onClick = { onUserClick(user) })
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+                if (canLoadMore) {
+                    OutlinedButton(
+                        onClick = { loadUsers(reset = false) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !loading
+                    ) {
+                        Text(if (loading) "Loading..." else "Load more users")
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SysAdminUserDetailScreen(
+    initialUser: SysAdminUserUi?,
+    onBack: () -> Unit,
+    onChanged: () -> Unit
+) {
+    val context = LocalContext.current
+    val sessionManager = remember { SessionManager(context) }
+    val scope = rememberCoroutineScope()
+    var user by remember(initialUser?.id) { mutableStateOf(initialUser) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var resetDialog by remember { mutableStateOf(false) }
+    var logoutDialog by remember { mutableStateOf(false) }
+
+    fun refreshUser() {
+        val id = initialUser?.id ?: return
+        val auth = sessionManager.getAuthHeader()
+        if (auth == null) {
+            error = "Session expired. Please sign in again."
+            return
+        }
+        loading = true
+        error = null
+        scope.launch {
+            try {
+                val response = NetworkClient.api.staffUser(auth, id)
+                if (response.isSuccessful) {
+                    response.body()?.data?.let { user = it.toSysAdminUserUi() }
+                } else {
+                    error = apiErrorMessage("Could not refresh user", response)
+                }
+            } catch (e: Exception) {
+                error = "Could not refresh user: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(initialUser?.id) { refreshUser() }
+
+    val current = user
+    if (current == null) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            SupportEmptyState(
+                icon = Icons.Default.ErrorOutline,
+                title = "No user selected",
+                subtitle = "Return to Users and select an account."
+            )
+            OutlinedButton(onClick = onBack) { Text("Back to Users") }
+        }
+        return
+    }
+
+    if (resetDialog) {
+        ResetPinDialog(
+            user = current,
+            onDismiss = { resetDialog = false },
+            onSubmit = { pin, reason ->
+                val auth = sessionManager.getAuthHeader()
+                if (auth == null) {
+                    error = "Session expired. Please sign in again."
+                    resetDialog = false
+                    return@ResetPinDialog
+                }
+                scope.launch {
+                    loading = true
+                    error = null
+                    try {
+                        val response = NetworkClient.api.resetStaffUserPin(
+                            auth,
+                            current.id,
+                            ResetUserPinRequest(temporaryPin = pin, supportReason = reason)
+                        )
+                        if (response.isSuccessful) {
+                            message = "Temporary PIN reset. User must change PIN on next login."
+                            response.body()?.data?.let { user = it.toSysAdminUserUi() }
+                            onChanged()
+                        } else {
+                            error = apiErrorMessage("PIN reset failed", response)
+                        }
+                    } catch (e: Exception) {
+                        error = "PIN reset failed: ${e.message ?: e::class.java.simpleName}"
+                    } finally {
+                        loading = false
+                        resetDialog = false
+                    }
+                }
+            }
+        )
+    }
+
+    if (logoutDialog) {
+        ForceLogoutDialog(
+            user = current,
+            onDismiss = { logoutDialog = false },
+            onSubmit = { reason ->
+                val auth = sessionManager.getAuthHeader()
+                if (auth == null) {
+                    error = "Session expired. Please sign in again."
+                    logoutDialog = false
+                    return@ForceLogoutDialog
+                }
+                scope.launch {
+                    loading = true
+                    error = null
+                    try {
+                        val response = NetworkClient.api.forceLogoutStaffUser(
+                            auth,
+                            current.id,
+                            ForceLogoutUserRequest(supportReason = reason)
+                        )
+                        if (response.isSuccessful) {
+                            message = "User sessions revoked successfully."
+                            onChanged()
+                        } else {
+                            error = apiErrorMessage("Force logout failed", response)
+                        }
+                    } catch (e: Exception) {
+                        error = "Force logout failed: ${e.message ?: e::class.java.simpleName}"
+                    } finally {
+                        loading = false
+                        logoutDialog = false
+                    }
+                }
+            }
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .verticalScroll(rememberScrollState())
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalIconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Back to users")
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                RoleChip("System Admin · User Detail")
+                Text(current.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "${current.phone} · ${current.roleLabel()} · ${current.scopeLabel()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        message?.let {
+            SupportStatusCard(Icons.Default.CheckCircle, it, "The action was recorded with support_reason.", SupportTone.Success, null)
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+        error?.let {
+            SupportStatusCard(Icons.Default.ErrorOutline, it, "Review the support reason, temporary PIN, and permissions.", SupportTone.Error, null)
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        SysAdminUserFactRow("Account status", current.status, if (current.isDisabled) SupportTone.Error else SupportTone.Success)
+        SysAdminUserFactRow("Role", current.roleLabel(), SupportTone.Primary)
+        SysAdminUserFactRow("Scope", current.scopeLabel(), SupportTone.Tertiary)
+        SysAdminUserFactRow("Must change PIN", if (current.mustChangePin) "true" else "false", if (current.mustChangePin) SupportTone.Warning else SupportTone.Success)
+        SysAdminUserFactRow("Registered devices", current.activeDevices?.let { "$it active device(s)" } ?: "Open Devices tab to view", SupportTone.Tertiary)
+
+        Spacer(modifier = Modifier.height(14.dp))
+        Text("Support actions", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(onClick = { resetDialog = true }, modifier = Modifier.fillMaxWidth(), enabled = !loading) {
+            Icon(Icons.Default.LockReset, null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Reset PIN")
+        }
+        OutlinedButton(onClick = { logoutDialog = true }, modifier = Modifier.fillMaxWidth(), enabled = !loading) {
+            Icon(Icons.Default.Logout, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Force logout", color = MaterialTheme.colorScheme.error)
+        }
+        SupportStatusCard(
+            icon = Icons.Default.FactCheck,
+            title = "Support reason required",
+            subtitle = "Every sys_admin action on another user is auditable and must include a clear reason.",
+            tone = SupportTone.Tertiary,
+            trailing = null
+        )
+    }
+}
+
+@Composable
+fun SysAdminCreateUserScreen(
+    onBack: () -> Unit,
+    onCreated: (SysAdminUserUi) -> Unit
+) {
+    val context = LocalContext.current
+    val sessionManager = remember { SessionManager(context) }
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var role by remember { mutableStateOf("fo") }
+    var branchIdText by remember { mutableStateOf("") }
+    var regionIdText by remember { mutableStateOf("") }
+    var temporaryPin by remember { mutableStateOf("") }
+    var supportReason by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun validate(): String? {
+        val digits = phone.filter { it.isDigit() }
+        return when {
+            name.trim().length < 3 -> "Enter the user's full name."
+            !(digits.length == 10 && digits.startsWith("0")) -> "Phone must use local format, for example 0712345678."
+            role !in listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin") -> "Select a valid role."
+            temporaryPin.length != 6 || temporaryPin.any { !it.isDigit() } -> "Temporary PIN must be exactly 6 digits."
+            supportReason.trim().length < 10 -> "Support reason must explain why this account is being created."
+            else -> null
+        }
+    }
+
+    fun submit() {
+        val validation = validate()
+        if (validation != null) {
+            error = validation
+            return
+        }
+        val auth = sessionManager.getAuthHeader()
+        if (auth == null) {
+            error = "Session expired. Please sign in again."
+            return
+        }
+        loading = true
+        error = null
+        scope.launch {
+            try {
+                val response = NetworkClient.api.createStaffUser(
+                    auth,
+                    CreateStaffUserRequest(
+                        name = name.trim(),
+                        phone = phone.filter { it.isDigit() },
+                        role = role,
+                        branchId = branchIdText.toIntOrNull(),
+                        regionId = regionIdText.toIntOrNull(),
+                        temporaryPin = temporaryPin,
+                        supportReason = supportReason.trim()
+                    )
+                )
+                if (response.isSuccessful) {
+                    val created = response.body()?.data
+                    if (created != null) {
+                        onCreated(created.toSysAdminUserUi())
+                    } else {
+                        error = "User created, but the server returned no user body. Refresh the Users list."
+                    }
+                } else {
+                    error = apiErrorMessage("Could not create user", response)
+                }
+            } catch (e: Exception) {
+                error = "Could not create user: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .verticalScroll(rememberScrollState())
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalIconButton(onClick = onBack) {
+                Icon(Icons.Default.Close, contentDescription = "Close create user")
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                RoleChip("System Admin · Create User")
+                Text("Create support user", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Created users must change PIN on first login.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+        error?.let {
+            SupportStatusCard(Icons.Default.ErrorOutline, it, "Check all required fields and backend validation messages.", SupportTone.Error, null)
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        OutlinedTextField(value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Full name") })
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedTextField(value = phone, onValueChange = { phone = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Phone number") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Text("Role", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin").forEach { value ->
+                SupportFilterChip(label = value, selected = role == value) { role = value }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = branchIdText,
+                onValueChange = { branchIdText = it.filter(Char::isDigit) },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                label = { Text("Branch ID") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            OutlinedTextField(
+                value = regionIdText,
+                onValueChange = { regionIdText = it.filter(Char::isDigit) },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                label = { Text("Region ID") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedTextField(
+            value = temporaryPin,
+            onValueChange = { temporaryPin = it.filter(Char::isDigit).take(6) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Temporary PIN") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedTextField(
+            value = supportReason,
+            onValueChange = { supportReason = it },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+            label = { Text("Support reason required") },
+            minLines = 3
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        SupportStatusCard(
+            icon = Icons.Default.AdminPanelSettings,
+            title = "Audit protected action",
+            subtitle = "This request uses POST /users with support_reason because the actor is sys_admin.",
+            tone = SupportTone.Tertiary,
+            trailing = null
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(onClick = { submit() }, modifier = Modifier.fillMaxWidth(), enabled = !loading) {
+            Text(if (loading) "Creating..." else "Create user")
+        }
+    }
+}
+
+@Composable
+private fun SupportFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+        leadingIcon = if (selected) { { Icon(Icons.Default.CheckCircle, null, modifier = Modifier.size(16.dp)) } } else null
+    )
+}
+
+@Composable
+private fun SysAdminUserRow(user: SysAdminUserUi, onClick: () -> Unit) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+    ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .background(
+                        supportToneColor(if (user.isDisabled) SupportTone.Error else SupportTone.Primary).copy(alpha = 0.13f),
+                        RoundedCornerShape(12.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (user.isDisabled) Icons.Default.Block else Icons.Default.Group,
+                    null,
+                    tint = supportToneColor(if (user.isDisabled) SupportTone.Error else SupportTone.Primary),
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(user.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = "${user.roleLabel()} · ${user.scopeLabel()} · ${user.status}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (user.mustChangePin) {
+                AssistChip(onClick = {}, label = { Text("PIN") }, leadingIcon = { Icon(Icons.Default.LockReset, null, modifier = Modifier.size(14.dp)) })
+            } else if (user.isDisabled) {
+                AssistChip(onClick = {}, label = { Text("Disabled") }, leadingIcon = { Icon(Icons.Default.Block, null, modifier = Modifier.size(14.dp)) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SysAdminUserFactRow(label: String, value: String, tone: SupportTone) {
+    SupportStatusCard(
+        icon = when (tone) {
+            SupportTone.Success -> Icons.Default.CheckCircle
+            SupportTone.Warning -> Icons.Default.LockReset
+            SupportTone.Error -> Icons.Default.Block
+            SupportTone.Tertiary -> Icons.Default.Devices
+            SupportTone.Primary -> Icons.Default.AdminPanelSettings
+        },
+        title = label,
+        subtitle = value,
+        tone = tone,
+        trailing = null
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+}
+
+@Composable
+private fun SupportEmptyState(icon: ImageVector, title: String, subtitle: String) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.18f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f))
+    ) {
+        Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
+        }
+    }
+}
+
+@Composable
+private fun ResetPinDialog(user: SysAdminUserUi, onDismiss: () -> Unit, onSubmit: (String, String) -> Unit) {
+    var pin by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
+    var validation by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Reset PIN") },
+        text = {
+            Column {
+                Text("${user.name} will be required to change this PIN on next login.", style = MaterialTheme.typography.bodySmall)
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { pin = it.filter(Char::isDigit).take(6) },
+                    label = { Text("6-digit temporary PIN") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("Support reason") }, minLines = 2)
+                validation?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                validation = when {
+                    pin.length != 6 -> "Temporary PIN must be 6 digits."
+                    reason.trim().length < 10 -> "Support reason is required."
+                    else -> null
+                }
+                if (validation == null) onSubmit(pin, reason.trim())
+            }) { Text("Reset PIN") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun ForceLogoutDialog(user: SysAdminUserUi, onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
+    var reason by remember { mutableStateOf("") }
+    var validation by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Force logout ${user.name}?") },
+        text = {
+            Column {
+                Text("This revokes refresh tokens and deletes access tokens for this user.", style = MaterialTheme.typography.bodySmall)
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("Support reason") }, minLines = 3)
+                validation?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                validation = if (reason.trim().length < 10) "Support reason is required." else null
+                if (validation == null) onSubmit(reason.trim())
+            }) { Text("Force logout", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+private fun supportUsersFromPayload(payload: JsonElement?): List<SysAdminUserUi> {
+    return dataItems(payload).mapNotNull { it.toSysAdminUserUiOrNull() }
+}
+
+private fun JsonElement.toSysAdminUserUiOrNull(): SysAdminUserUi? {
+    val id = firstIntValue(this, "id", "user_id") ?: return null
+    val name = firstStringValue(this, "name", "full_name") ?: "User #$id"
+    val phone = firstStringValue(this, "phone", "phone_number") ?: "Phone not captured"
+    val role = firstStringValue(this, "role") ?: "unknown"
+    val status = firstStringValue(this, "status", "account_status") ?: "active"
+    return SysAdminUserUi(
+        id = id,
+        name = name,
+        phone = phone,
+        role = role,
+        status = status,
+        branchId = firstIntValue(this, "branch_id"),
+        regionId = firstIntValue(this, "region_id"),
+        branchName = nestedString(this, "branch", "name") ?: firstStringValue(this, "branch_name"),
+        regionName = nestedString(this, "region", "name") ?: firstStringValue(this, "region_name"),
+        mustChangePin = firstBooleanValue(this, "must_change_pin", "mustChangePin") ?: false,
+        activeDevices = firstIntValue(this, "active_devices", "active_device_count", "devices_count")
+    )
+}
+
+private fun User.toSysAdminUserUi(): SysAdminUserUi {
+    return SysAdminUserUi(
+        id = id,
+        name = name,
+        phone = phone,
+        role = role,
+        status = status,
+        branchId = branchId,
+        regionId = regionId,
+        mustChangePin = mustChangePin
+    )
+}
+
+private fun firstBooleanValue(payload: JsonElement?, vararg keys: String): Boolean? {
+    return valuesByKey(payload, keys.toSet()).firstNotNullOfOrNull { element ->
+        runCatching {
+            when {
+                element.isJsonPrimitive && element.asJsonPrimitive.isBoolean -> element.asBoolean
+                element.isJsonPrimitive && element.asJsonPrimitive.isString -> element.asString.toBooleanStrictOrNull()
+                else -> null
+            }
+        }.getOrNull()
+    }
+}
+
+private fun nestedString(payload: JsonElement?, objectKey: String, childKey: String): String? {
+    val obj = payload?.asObjectOrNull() ?: return null
+    val nested = obj.get(objectKey)?.asObjectOrNull() ?: return null
+    return runCatching { nested.get(childKey)?.asString?.takeIf { it.isNotBlank() } }.getOrNull()
+}
+
+private fun <T> apiErrorMessage(prefix: String, response: Response<T>): String {
+    val raw = runCatching { response.errorBody()?.string() }.getOrNull().orEmpty()
+    if (raw.isBlank()) return "$prefix. HTTP ${response.code()}."
+    val details = runCatching {
+        val root = JsonParser.parseString(raw).asJsonObject
+        val message = root.get("message")?.asString
+        val errors = root.get("errors")?.asJsonObject?.entrySet()?.joinToString("; ") { (key, value) ->
+            val text = if (value.isJsonArray) value.asJsonArray.joinToString { it.asString } else value.toString()
+            "$key: $text"
+        }
+        listOfNotNull(message, errors).joinToString(" — ").takeIf { it.isNotBlank() }
+    }.getOrNull()
+    return "$prefix. HTTP ${response.code()}${details?.let { ": $it" } ?: ": $raw"}"
 }
 
 @Composable

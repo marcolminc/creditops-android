@@ -20,7 +20,7 @@ import com.marcolminc.creditopsv2.ui.theme.NeumorphTheme
 enum class Screen {
     Splash, Login, ResetPassword,
     Dashboard, Customers, CustomerOnboarding, CustomerDetails, Loans, Reports, Profile,
-    SysAdminDashboard, SysAdminUsers, SysAdminDevices, SysAdminAudits,
+    SysAdminDashboard, SysAdminUsers, SysAdminUserDetail, SysAdminCreateUser, SysAdminDevices, SysAdminAudits,
     Feedback, Complaints, PrivacyPolicy, Contacts, Help, Landing
 }
 
@@ -35,18 +35,25 @@ class MainActivity : ComponentActivity() {
             var loggedInUser by remember { mutableStateOf<User?>(null) }
             var selectedCustomer by remember { mutableStateOf<CustomerItemData?>(null) }
             var selectedOnboardingDraft by remember { mutableStateOf<CustomerOnboardingDto?>(null) }
+            var selectedSysAdminUser by remember { mutableStateOf<SysAdminUserUi?>(null) }
+            var sysAdminUsersRefreshKey by remember { mutableStateOf(0) }
             val globalCustomers = remember { mutableStateListOf<CustomerItemData>() }
             var dashboardLoaded by remember { mutableStateOf(false) }
             var customersRefreshKey by remember { mutableStateOf(0) }
             
             val isSubScreen = currentScreen in listOf(
                 Screen.Feedback, Screen.Complaints, Screen.PrivacyPolicy, 
-                Screen.Contacts, Screen.Help, Screen.ResetPassword, Screen.CustomerDetails, Screen.CustomerOnboarding
+                Screen.Contacts, Screen.Help, Screen.ResetPassword, Screen.CustomerDetails, Screen.CustomerOnboarding,
+                Screen.SysAdminUserDetail, Screen.SysAdminCreateUser
             )
             
             val isMainScreen = currentScreen in listOf(
                 Screen.Dashboard, Screen.Customers, Screen.Loans, Screen.Reports, Screen.Profile,
                 Screen.SysAdminDashboard, Screen.SysAdminUsers, Screen.SysAdminDevices, Screen.SysAdminAudits
+            )
+
+            val hideBottomBar = currentScreen in listOf(
+                Screen.SysAdminUserDetail, Screen.SysAdminCreateUser
             )
 
             LaunchedEffect(currentScreen) {
@@ -95,6 +102,8 @@ class MainActivity : ComponentActivity() {
                                     Screen.Dashboard -> "CreditOps"
                                     Screen.SysAdminDashboard -> "Support Console"
                                     Screen.SysAdminUsers -> "Users"
+                                    Screen.SysAdminUserDetail -> selectedSysAdminUser?.name ?: "User Detail"
+                                    Screen.SysAdminCreateUser -> "Create Support User"
                                     Screen.SysAdminDevices -> "Devices"
                                     Screen.SysAdminAudits -> "Audits"
                                     Screen.Customers -> "Customers"
@@ -125,11 +134,13 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             bottomBar = {
-                                GlobalBottomBar(
-                                    currentScreen = currentScreen,
-                                    userRole = loggedInUser?.role,
-                                    onNavigate = navigateToAction
-                                )
+                                if (!hideBottomBar) {
+                                    GlobalBottomBar(
+                                        currentScreen = currentScreen,
+                                        userRole = loggedInUser?.role,
+                                        onNavigate = navigateToAction
+                                    )
+                                }
                             },
                             containerColor = MaterialTheme.colorScheme.background
                         ) { padding ->
@@ -150,10 +161,26 @@ class MainActivity : ComponentActivity() {
                                         user = loggedInUser!!,
                                         onNavigateTo = navigateToAction
                                     )
-                                    Screen.SysAdminUsers -> SysAdminComingSoonScreen(
-                                        title = "Users",
-                                        subtitle = "Create, reset PIN, force logout, and disable accounts from this support area.",
-                                        icon = Icons.Default.Group
+                                    Screen.SysAdminUsers -> SysAdminUsersScreen(
+                                        refreshKey = sysAdminUsersRefreshKey,
+                                        onCreateUser = { currentScreen = Screen.SysAdminCreateUser },
+                                        onUserClick = { user ->
+                                            selectedSysAdminUser = user
+                                            currentScreen = Screen.SysAdminUserDetail
+                                        }
+                                    )
+                                    Screen.SysAdminUserDetail -> SysAdminUserDetailScreen(
+                                        initialUser = selectedSysAdminUser,
+                                        onBack = { currentScreen = Screen.SysAdminUsers },
+                                        onChanged = { sysAdminUsersRefreshKey++ }
+                                    )
+                                    Screen.SysAdminCreateUser -> SysAdminCreateUserScreen(
+                                        onBack = { currentScreen = Screen.SysAdminUsers },
+                                        onCreated = { user ->
+                                            selectedSysAdminUser = user
+                                            sysAdminUsersRefreshKey++
+                                            currentScreen = Screen.SysAdminUserDetail
+                                        }
                                     )
                                     Screen.SysAdminDevices -> SysAdminComingSoonScreen(
                                         title = "Devices",

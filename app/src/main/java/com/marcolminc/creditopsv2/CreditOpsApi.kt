@@ -127,8 +127,40 @@ interface CreditOpsApi {
         @Header("Authorization") authorization: String,
         @Query("per_page") perPage: Int = 15,
         @Query("page") page: Int = 1,
-        @Query("search") search: String? = null
+        @Query("search") search: String? = null,
+        @Query("role") role: String? = null,
+        @Query("status") status: String? = null,
+        @Query("branch_id") branchId: Int? = null,
+        @Query("region_id") regionId: Int? = null,
+        @Query("must_change_pin") mustChangePin: Boolean? = null,
+        @Query("disabled") disabled: Boolean? = null
     ): Response<JsonElement>
+
+    @GET("users/{user}")
+    suspend fun staffUser(
+        @Header("Authorization") authorization: String,
+        @Path("user") userId: Int
+    ): Response<ApiDataResponse<User>>
+
+    @POST("users")
+    suspend fun createStaffUser(
+        @Header("Authorization") authorization: String,
+        @Body request: CreateStaffUserRequest
+    ): Response<ApiDataResponse<User>>
+
+    @POST("users/{user}/reset-pin")
+    suspend fun resetStaffUserPin(
+        @Header("Authorization") authorization: String,
+        @Path("user") userId: Int,
+        @Body request: ResetUserPinRequest
+    ): Response<ApiDataResponse<User>>
+
+    @POST("users/{user}/force-logout")
+    suspend fun forceLogoutStaffUser(
+        @Header("Authorization") authorization: String,
+        @Path("user") userId: Int,
+        @Body request: ForceLogoutUserRequest
+    ): Response<ApiDataResponse<User>>
 
     @GET("system/support/devices")
     suspend fun supportDevices(

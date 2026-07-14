@@ -31,6 +31,28 @@ data class User(
     val permissions: List<String> = emptyList()
 )
 
+
+// ---------- Sys Admin user management ----------
+
+data class CreateStaffUserRequest(
+    val name: String,
+    val phone: String,
+    val role: String,
+    @SerializedName("branch_id") val branchId: Int? = null,
+    @SerializedName("region_id") val regionId: Int? = null,
+    @SerializedName("temporary_pin") val temporaryPin: String,
+    @SerializedName("support_reason") val supportReason: String
+)
+
+data class ResetUserPinRequest(
+    @SerializedName("temporary_pin") val temporaryPin: String,
+    @SerializedName("support_reason") val supportReason: String
+)
+
+data class ForceLogoutUserRequest(
+    @SerializedName("support_reason") val supportReason: String
+)
+
 // ---------- Generic Laravel wrappers ----------
 
 data class ApiListResponse<T>(
