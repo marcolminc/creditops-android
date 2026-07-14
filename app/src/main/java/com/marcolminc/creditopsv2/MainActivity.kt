@@ -55,10 +55,6 @@ class MainActivity : ComponentActivity() {
                 Screen.SysAdminDashboard, Screen.SysAdminUsers, Screen.SysAdminDevices, Screen.SysAdminAudits
             )
 
-            val hideBottomBar = currentScreen in listOf(
-                Screen.SysAdminUserDetail
-            )
-
             LaunchedEffect(currentScreen) {
                 if (isMainScreen) {
                     lastMainScreen = currentScreen
@@ -162,13 +158,11 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             bottomBar = {
-                                if (!hideBottomBar) {
-                                    GlobalBottomBar(
-                                        currentScreen = currentScreen,
-                                        userRole = loggedInUser?.role,
-                                        onNavigate = navigateToAction
-                                    )
-                                }
+                                GlobalBottomBar(
+                                    currentScreen = currentScreen,
+                                    userRole = loggedInUser?.role,
+                                    onNavigate = navigateToAction
+                                )
                             },
                             containerColor = MaterialTheme.colorScheme.background
                         ) { padding ->
@@ -317,7 +311,8 @@ fun GlobalBottomBar(currentScreen: Screen, userRole: String?, onNavigate: (Scree
         }
 
         navItems.forEach { (screen, icon, label) ->
-            val isSelected = currentScreen == screen
+            val isSelected = currentScreen == screen ||
+                (userRole == "sys_admin" && currentScreen == Screen.SysAdminUserDetail && screen == Screen.SysAdminUsers)
             NavigationBarItem(
                 icon = { 
                     Icon(
