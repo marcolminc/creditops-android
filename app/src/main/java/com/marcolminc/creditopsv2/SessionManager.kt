@@ -18,6 +18,10 @@ class SessionManager(context: Context) {
         return gson.fromJson(json, User::class.java)
     }
 
+    fun saveUser(user: User) {
+        prefs.edit().putString("user_data", gson.toJson(user)).apply()
+    }
+
     fun getToken(): String? = prefs.getString("auth_token", null)
 
     fun getAuthHeader(): String? = getToken()?.let { "Bearer $it" }

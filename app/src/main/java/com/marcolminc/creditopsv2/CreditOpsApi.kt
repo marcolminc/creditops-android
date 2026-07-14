@@ -18,6 +18,12 @@ interface CreditOpsApi {
     @POST("auth/login")
     suspend fun login(@Body request: LoginRequest): Response<AuthResponse>
 
+    @POST("auth/change-pin")
+    suspend fun changeOwnPin(
+        @Header("Authorization") authorization: String,
+        @Body request: ChangePinRequest
+    ): Response<JsonElement>
+
     @GET("customers")
     suspend fun customers(
         @Header("Authorization") authorization: String,

@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.marcolminc.creditopsv2.ui.theme.NeumorphTheme
 
 enum class Screen {
-    Splash, Login, ResetPassword,
+    Splash, Login, ResetPassword, ForceChangePin,
     Dashboard, Customers, CustomerOnboarding, CustomerDetails, Loans, Reports, Profile,
     SysAdminDashboard, SysAdminUsers, SysAdminUserDetail, SysAdminCreateUser, SysAdminDevices, SysAdminAudits,
     Feedback, Complaints, PrivacyPolicy, Contacts, Help, Landing
@@ -78,6 +78,14 @@ class MainActivity : ComponentActivity() {
                 onDispose { }
             }
             
+            val homeScreenForUser: (User) -> Screen = { user ->
+                when (user.role) {
+                    "fo" -> Screen.Dashboard
+                    "sys_admin" -> Screen.SysAdminDashboard
+                    else -> Screen.Landing
+                }
+            }
+
             val navigateToAction: (Screen) -> Unit = { screen -> currentScreen = screen }
 
             NeumorphTheme(darkTheme = isDarkTheme) {
@@ -90,12 +98,13 @@ class MainActivity : ComponentActivity() {
                     } else if (currentScreen == Screen.Login || (currentScreen == Screen.ResetPassword && loggedInUser == null)) {
                         if (currentScreen == Screen.Login) {
                             LoginScreen(
-                                onLoginSuccess = { user -> 
+                                onLoginSuccess = { auth ->
+                                    val user = auth.user
                                     loggedInUser = user
-                                    currentScreen = when (user.role) {
-                                        "fo" -> Screen.Dashboard
-                                        "sys_admin" -> Screen.SysAdminDashboard
-                                        else -> Screen.Landing
+                                    currentScreen = if (auth.requiresPinChange()) {
+                                        Screen.ForceChangePin
+                                    } else {
+                                        homeScreenForUser(user)
                                     }
                                 },
                                 onForgotPassword = { currentScreen = Screen.ResetPassword }
@@ -103,6 +112,15 @@ class MainActivity : ComponentActivity() {
                         } else {
                             ResetPasswordScreen(onBack = { currentScreen = Screen.Login })
                         }
+                    } else if (currentScreen == Screen.ForceChangePin && loggedInUser != null) {
+                        ForceChangePinScreen(
+                            user = loggedInUser!!,
+                            onPinChanged = { updatedUser ->
+                                loggedInUser = updatedUser
+                                currentScreen = homeScreenForUser(updatedUser)
+                            },
+                            onLogout = logoutAction
+                        )
                     } else {
                         // Global Scaffold for logged-in users
                         Scaffold(

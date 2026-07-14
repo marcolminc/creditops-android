@@ -16,7 +16,16 @@ data class LoginRequest(
 data class AuthResponse(
     @SerializedName("token_type") val tokenType: String,
     @SerializedName("access_token") val accessToken: String,
-    @SerializedName("user") val user: User
+    @SerializedName("user") val user: User,
+    @SerializedName("must_change_pin") val mustChangePin: Boolean = false
+) {
+    fun requiresPinChange(): Boolean = mustChangePin || user.mustChangePin
+}
+
+data class ChangePinRequest(
+    @SerializedName("current_pin") val currentPin: String,
+    @SerializedName("new_pin") val newPin: String,
+    @SerializedName("new_pin_confirmation") val newPinConfirmation: String
 )
 
 data class User(

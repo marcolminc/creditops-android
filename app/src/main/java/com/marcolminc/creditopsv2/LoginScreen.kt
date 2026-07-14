@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(
-    onLoginSuccess: (User) -> Unit,
+    onLoginSuccess: (AuthResponse) -> Unit,
     onForgotPassword: () -> Unit
 ) {
     var phoneNumber by remember { mutableStateOf("") }
@@ -59,7 +59,7 @@ fun LoginScreen(
                     if (response.isSuccessful && response.body() != null) {
                         val auth = response.body()!!
                         sessionManager.saveAuth(auth)
-                        onLoginSuccess(auth.user)
+                        onLoginSuccess(auth)
                     } else {
                         errorMessage = "Invalid credentials. Please verify your details."
                     }
