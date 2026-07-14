@@ -18,7 +18,10 @@ import androidx.compose.ui.unit.dp
 import com.marcolminc.creditopsv2.ui.theme.NeumorphTheme
 
 enum class Screen {
-    Splash, Login, ResetPassword, Dashboard, Feedback, Complaints, PrivacyPolicy, Contacts, Help, Landing, Profile, Customers, CustomerOnboarding, Loans, Reports, CustomerDetails
+    Splash, Login, ResetPassword,
+    Dashboard, Customers, CustomerOnboarding, CustomerDetails, Loans, Reports, Profile,
+    SysAdminDashboard, SysAdminUsers, SysAdminDevices, SysAdminAudits,
+    Feedback, Complaints, PrivacyPolicy, Contacts, Help, Landing
 }
 
 class MainActivity : ComponentActivity() {
@@ -42,7 +45,8 @@ class MainActivity : ComponentActivity() {
             )
             
             val isMainScreen = currentScreen in listOf(
-                Screen.Dashboard, Screen.Customers, Screen.Loans, Screen.Reports, Screen.Profile
+                Screen.Dashboard, Screen.Customers, Screen.Loans, Screen.Reports, Screen.Profile,
+                Screen.SysAdminDashboard, Screen.SysAdminUsers, Screen.SysAdminDevices, Screen.SysAdminAudits
             )
 
             LaunchedEffect(currentScreen) {
@@ -72,7 +76,11 @@ class MainActivity : ComponentActivity() {
                             LoginScreen(
                                 onLoginSuccess = { user -> 
                                     loggedInUser = user
-                                    currentScreen = if (user.role == "fo") Screen.Dashboard else Screen.Landing
+                                    currentScreen = when (user.role) {
+                                        "fo" -> Screen.Dashboard
+                                        "sys_admin" -> Screen.SysAdminDashboard
+                                        else -> Screen.Landing
+                                    }
                                 },
                                 onForgotPassword = { currentScreen = Screen.ResetPassword }
                             )
@@ -85,6 +93,10 @@ class MainActivity : ComponentActivity() {
                             topBar = {
                                 val title = when(currentScreen) {
                                     Screen.Dashboard -> "CreditOps"
+                                    Screen.SysAdminDashboard -> "Support Console"
+                                    Screen.SysAdminUsers -> "Users"
+                                    Screen.SysAdminDevices -> "Devices"
+                                    Screen.SysAdminAudits -> "Audits"
                                     Screen.Customers -> "Customers"
                                     Screen.CustomerDetails -> selectedCustomer?.name ?: "Customer Details"
                                     Screen.CustomerOnboarding -> "New Customer Onboarding"
@@ -115,6 +127,7 @@ class MainActivity : ComponentActivity() {
                             bottomBar = {
                                 GlobalBottomBar(
                                     currentScreen = currentScreen,
+                                    userRole = loggedInUser?.role,
                                     onNavigate = navigateToAction
                                 )
                             },
@@ -133,6 +146,25 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     Screen.Landing -> LandingScreen(user = loggedInUser!!)
+                                    Screen.SysAdminDashboard -> SysAdminSupportDashboard(
+                                        user = loggedInUser!!,
+                                        onNavigateTo = navigateToAction
+                                    )
+                                    Screen.SysAdminUsers -> SysAdminComingSoonScreen(
+                                        title = "Users",
+                                        subtitle = "Create, reset PIN, force logout, and disable accounts from this support area.",
+                                        icon = Icons.Default.Group
+                                    )
+                                    Screen.SysAdminDevices -> SysAdminComingSoonScreen(
+                                        title = "Devices",
+                                        subtitle = "Review registered devices, stale devices, and disable lost or compromised phones.",
+                                        icon = Icons.Default.Devices
+                                    )
+                                    Screen.SysAdminAudits -> SysAdminComingSoonScreen(
+                                        title = "Audits",
+                                        subtitle = "Review sys_admin support events and support_reason evidence.",
+                                        icon = Icons.Default.FactCheck
+                                    )
                                     Screen.Feedback -> FeedbackScreen(onBack = { currentScreen = lastMainScreen })
                                     Screen.Complaints -> ComplaintsScreen(onBack = { currentScreen = lastMainScreen })
                                     Screen.PrivacyPolicy -> PrivacyPolicyScreen(onBack = { currentScreen = lastMainScreen })
@@ -200,18 +232,28 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun GlobalBottomBar(currentScreen: Screen, onNavigate: (Screen) -> Unit) {
+fun GlobalBottomBar(currentScreen: Screen, userRole: String?, onNavigate: (Screen) -> Unit) {
     NavigationBar(
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 8.dp
     ) {
-        val navItems = listOf(
-            Triple(Screen.Dashboard, Icons.Default.Dashboard, "Portfolio"),
-            Triple(Screen.Customers, Icons.Default.People, "Customers"),
-            Triple(Screen.Loans, Icons.Default.AccountBalance, "Loans"),
-            Triple(Screen.Reports, Icons.Default.Assessment, "Reports"),
-            Triple(Screen.Profile, Icons.Default.Person, "Profile")
-        )
+        val navItems = if (userRole == "sys_admin") {
+            listOf(
+                Triple(Screen.SysAdminDashboard, Icons.Default.Dashboard, "Dashboard"),
+                Triple(Screen.SysAdminUsers, Icons.Default.Group, "Users"),
+                Triple(Screen.SysAdminDevices, Icons.Default.Devices, "Devices"),
+                Triple(Screen.SysAdminAudits, Icons.Default.FactCheck, "Audits"),
+                Triple(Screen.Profile, Icons.Default.Person, "Profile")
+            )
+        } else {
+            listOf(
+                Triple(Screen.Dashboard, Icons.Default.Dashboard, "Portfolio"),
+                Triple(Screen.Customers, Icons.Default.People, "Customers"),
+                Triple(Screen.Loans, Icons.Default.AccountBalance, "Loans"),
+                Triple(Screen.Reports, Icons.Default.Assessment, "Reports"),
+                Triple(Screen.Profile, Icons.Default.Person, "Profile")
+            )
+        }
 
         navItems.forEach { (screen, icon, label) ->
             val isSelected = currentScreen == screen

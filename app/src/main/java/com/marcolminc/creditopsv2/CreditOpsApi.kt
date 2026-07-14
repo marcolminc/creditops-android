@@ -115,6 +115,36 @@ interface CreditOpsApi {
         @Header("Authorization") authorization: String
     ): Response<JsonElement>
 
+
+
+    @GET("system/support/overview")
+    suspend fun supportOverview(
+        @Header("Authorization") authorization: String
+    ): Response<JsonElement>
+
+    @GET("system/support/users")
+    suspend fun supportUsers(
+        @Header("Authorization") authorization: String,
+        @Query("per_page") perPage: Int = 15,
+        @Query("page") page: Int = 1,
+        @Query("search") search: String? = null
+    ): Response<JsonElement>
+
+    @GET("system/support/devices")
+    suspend fun supportDevices(
+        @Header("Authorization") authorization: String,
+        @Query("per_page") perPage: Int = 15,
+        @Query("page") page: Int = 1,
+        @Query("search") search: String? = null
+    ): Response<JsonElement>
+
+    @GET("system/support/audit-events")
+    suspend fun supportAuditEvents(
+        @Header("Authorization") authorization: String,
+        @Query("per_page") perPage: Int = 10,
+        @Query("page") page: Int = 1
+    ): Response<JsonElement>
+
     @GET("customers/{customer}/profile-completeness")
     suspend fun customerProfileCompleteness(
         @Header("Authorization") authorization: String,
