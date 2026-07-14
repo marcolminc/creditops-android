@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -32,9 +33,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.google.gson.JsonElement
@@ -97,6 +101,13 @@ data class SysAdminUserUi(
         }
     }
 }
+
+private data class SupportReferenceOption(
+    val id: Int,
+    val name: String,
+    val subtitle: String? = null
+)
+
 
 @Composable
 fun SysAdminSupportDashboard(
@@ -333,7 +344,7 @@ fun SysAdminUsersScreen(
     searchVisible: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
-    onCreateUser: () -> Unit,
+    onUserCreated: (SysAdminUserUi) -> Unit,
     onUserClick: (SysAdminUserUi) -> Unit
 ) {
     val context = LocalContext.current
@@ -347,6 +358,7 @@ fun SysAdminUsersScreen(
     var roleFilter by remember { mutableStateOf<String?>(null) }
     var statusFilter by remember { mutableStateOf<String?>(null) }
     var pinOnly by remember { mutableStateOf(false) }
+    var showCreateUserDialog by remember { mutableStateOf(false) }
     val searchActive = searchQuery.trim().isNotBlank()
 
     fun loadUsers(reset: Boolean) {
@@ -397,7 +409,6 @@ fun SysAdminUsersScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 18.dp, vertical = 10.dp)
-                .padding(bottom = 76.dp)
         ) {
             if (searchVisible) {
                 OutlinedTextField(
@@ -515,19 +526,31 @@ fun SysAdminUsersScreen(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                 }
+                Spacer(modifier = Modifier.height(70.dp))
             }
         }
         }
 
         FloatingActionButton(
-            onClick = onCreateUser,
+            onClick = { showCreateUserDialog = true },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 18.dp, bottom = 18.dp),
-            containerColor = MaterialTheme.colorScheme.primary,
+            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
             contentColor = MaterialTheme.colorScheme.onPrimary
         ) {
             Icon(Icons.Default.PersonAdd, contentDescription = "Create user")
+        }
+
+        if (showCreateUserDialog) {
+            SysAdminCreateUserDialog(
+                onDismiss = { showCreateUserDialog = false },
+                onCreated = { user ->
+                    showCreateUserDialog = false
+                    onUserCreated(user)
+                    loadUsers(reset = true)
+                }
+            )
         }
     }
 }
@@ -720,13 +743,6 @@ fun SysAdminUserDetailScreen(
             Spacer(modifier = Modifier.width(8.dp))
             Text("Force logout", color = MaterialTheme.colorScheme.error)
         }
-        SupportStatusCard(
-            icon = Icons.Default.FactCheck,
-            title = "Support reason required",
-            subtitle = "Every sys_admin action on another user is auditable and must include a clear reason.",
-            tone = SupportTone.Tertiary,
-            trailing = null
-        )
     }
 }
 
@@ -735,18 +751,68 @@ fun SysAdminCreateUserScreen(
     onBack: () -> Unit,
     onCreated: (SysAdminUserUi) -> Unit
 ) {
+    SysAdminCreateUserDialog(onDismiss = onBack, onCreated = onCreated)
+}
+
+@Composable
+fun SysAdminCreateUserDialog(
+    onDismiss: () -> Unit,
+    onCreated: (SysAdminUserUi) -> Unit
+) {
     val context = LocalContext.current
     val sessionManager = remember { SessionManager(context) }
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("fo") }
-    var branchIdText by remember { mutableStateOf("") }
-    var regionIdText by remember { mutableStateOf("") }
+    var selectedBranch by remember { mutableStateOf<SupportReferenceOption?>(null) }
+    var selectedRegion by remember { mutableStateOf<SupportReferenceOption?>(null) }
     var temporaryPin by remember { mutableStateOf("") }
     var supportReason by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var referencesLoading by remember { mutableStateOf(false) }
+    var referenceError by remember { mutableStateOf<String?>(null) }
+    var branches by remember { mutableStateOf<List<SupportReferenceOption>>(emptyList()) }
+    var regions by remember { mutableStateOf<List<SupportReferenceOption>>(emptyList()) }
+
+    fun loadReferences() {
+        val auth = sessionManager.getAuthHeader() ?: return
+        referencesLoading = true
+        referenceError = null
+        scope.launch {
+            try {
+                val branchResponse = NetworkClient.api.branches(auth, perPage = 100, page = 1)
+                val regionResponse = NetworkClient.api.regions(auth, perPage = 100, page = 1)
+                branches = if (branchResponse.isSuccessful) supportReferenceOptionsFromPayload(branchResponse.body()) else emptyList()
+                regions = if (regionResponse.isSuccessful) supportReferenceOptionsFromPayload(regionResponse.body()) else emptyList()
+                val failures = listOf(
+                    branchResponse.takeUnless { it.isSuccessful }?.let { "branches ${it.code()}" },
+                    regionResponse.takeUnless { it.isSuccessful }?.let { "regions ${it.code()}" }
+                ).filterNotNull()
+                referenceError = failures.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Could not load ")
+            } catch (e: Exception) {
+                referenceError = "Could not load branch/region lists: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                referencesLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { loadReferences() }
+
+    LaunchedEffect(role) {
+        when (role) {
+            "fo", "bm" -> selectedRegion = null
+            "rm" -> selectedBranch = null
+            else -> {
+                selectedBranch = null
+                selectedRegion = null
+            }
+        }
+    }
 
     fun validate(): String? {
         val digits = phone.filter { it.isDigit() }
@@ -754,6 +820,8 @@ fun SysAdminCreateUserScreen(
             name.trim().length < 3 -> "Enter the user's full name."
             !(digits.length == 10 && digits.startsWith("0")) -> "Phone must use local format, for example 0712345678."
             role !in listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin") -> "Select a valid role."
+            role in listOf("fo", "bm") && selectedBranch == null -> "Select the branch for this ${role.uppercase(Locale.ROOT)} account."
+            role == "rm" && selectedRegion == null -> "Select the region for this RM account."
             temporaryPin.length != 6 || temporaryPin.any { !it.isDigit() } -> "Temporary PIN must be exactly 6 digits."
             supportReason.trim().length < 10 -> "Support reason must explain why this account is being created."
             else -> null
@@ -781,8 +849,8 @@ fun SysAdminCreateUserScreen(
                         name = name.trim(),
                         phone = phone.filter { it.isDigit() },
                         role = role,
-                        branchId = branchIdText.toIntOrNull(),
-                        regionId = regionIdText.toIntOrNull(),
+                        branchId = selectedBranch?.id,
+                        regionId = selectedRegion?.id,
                         temporaryPin = temporaryPin,
                         supportReason = supportReason.trim()
                     )
@@ -805,91 +873,225 @@ fun SysAdminCreateUserScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 12.dp)
-            .verticalScroll(rememberScrollState())
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f))
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalIconButton(onClick = onBack) {
-                Icon(Icons.Default.Close, contentDescription = "Close create user")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .imePadding(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Create user",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close create user")
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp)
+                ) {
+                    error?.let {
+                        SupportStatusCard(Icons.Default.ErrorOutline, it, "Check the highlighted details, then try again.", SupportTone.Error, null)
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                    referenceError?.let {
+                        SupportStatusCard(Icons.Default.ErrorOutline, it, "Open the form again or continue with roles that do not need a branch or region.", SupportTone.Warning, null)
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Full name") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it.filter(Char::isDigit).take(10) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Phone number") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                        shape = RoundedCornerShape(16.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text("Role", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin").forEach { value ->
+                            SupportFilterChip(label = value, selected = role == value) { role = value }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    when (role) {
+                        "fo", "bm" -> SupportReferenceDropdown(
+                            label = "Branch",
+                            selected = selectedBranch,
+                            options = branches,
+                            loading = referencesLoading,
+                            emptyLabel = "No branches found",
+                            onSelected = { selectedBranch = it }
+                        )
+                        "rm" -> SupportReferenceDropdown(
+                            label = "Region",
+                            selected = selectedRegion,
+                            options = regions,
+                            loading = referencesLoading,
+                            emptyLabel = "No regions found",
+                            onSelected = { selectedRegion = it }
+                        )
+                        else -> SupportScopeInfo("This role is not tied to a single branch or region.")
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = temporaryPin,
+                        onValueChange = { temporaryPin = it.filter(Char::isDigit).take(6) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Temporary PIN") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = supportReason,
+                        onValueChange = { supportReason = it },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+                        label = { Text("Support reason") },
+                        minLines = 3,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); submit() }),
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), enabled = !loading) {
+                        Text("Cancel")
+                    }
+                    Button(onClick = { submit() }, modifier = Modifier.weight(1f), enabled = !loading) {
+                        Text(if (loading) "Creating..." else "Create")
+                    }
+                }
             }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                RoleChip("System Admin · Create User")
-                Text("Create support user", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Created users must change PIN on first login.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
+        }
+    }
+}
+
+@Composable
+private fun SupportReferenceDropdown(
+    label: String,
+    selected: SupportReferenceOption?,
+    options: List<SupportReferenceOption>,
+    loading: Boolean,
+    emptyLabel: String,
+    onSelected: (SupportReferenceOption) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
+            shape = RoundedCornerShape(16.dp),
+            enabled = !loading
+        ) {
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    selected?.name ?: if (loading) "Loading..." else "Select $label",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (selected == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text("⌄", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (options.isEmpty()) {
+                DropdownMenuItem(text = { Text(emptyLabel) }, onClick = { expanded = false })
+            } else {
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(option.name, fontWeight = FontWeight.Medium)
+                                option.subtitle?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        },
+                        onClick = {
+                            onSelected(option)
+                            expanded = false
+                        }
+                    )
+                }
             }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(14.dp))
-        error?.let {
-            SupportStatusCard(Icons.Default.ErrorOutline, it, "Check all required fields and backend validation messages.", SupportTone.Error, null)
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        OutlinedTextField(value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Full name") })
-        Spacer(modifier = Modifier.height(10.dp))
-        OutlinedTextField(value = phone, onValueChange = { phone = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Phone number") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text("Role", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin").forEach { value ->
-                SupportFilterChip(label = value, selected = role == value) { role = value }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(
-                value = branchIdText,
-                onValueChange = { branchIdText = it.filter(Char::isDigit) },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                label = { Text("Branch ID") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-            OutlinedTextField(
-                value = regionIdText,
-                onValueChange = { regionIdText = it.filter(Char::isDigit) },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                label = { Text("Region ID") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        OutlinedTextField(
-            value = temporaryPin,
-            onValueChange = { temporaryPin = it.filter(Char::isDigit).take(6) },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text("Temporary PIN") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+@Composable
+private fun SupportScopeInfo(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(14.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(modifier = Modifier.height(10.dp))
-        OutlinedTextField(
-            value = supportReason,
-            onValueChange = { supportReason = it },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
-            label = { Text("Support reason required") },
-            minLines = 3
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        SupportStatusCard(
-            icon = Icons.Default.AdminPanelSettings,
-            title = "Audit protected action",
-            subtitle = "This request uses POST /users with support_reason because the actor is sys_admin.",
-            tone = SupportTone.Tertiary,
-            trailing = null
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Button(onClick = { submit() }, modifier = Modifier.fillMaxWidth(), enabled = !loading) {
-            Text(if (loading) "Creating..." else "Create user")
-        }
     }
 }
 
@@ -1061,6 +1263,15 @@ private fun ForceLogoutDialog(user: SysAdminUserUi, onDismiss: () -> Unit, onSub
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+private fun supportReferenceOptionsFromPayload(payload: JsonElement?): List<SupportReferenceOption> {
+    return dataItems(payload).mapNotNull { item ->
+        val id = firstIntValue(item, "id", "branch_id", "region_id") ?: return@mapNotNull null
+        val name = firstStringValue(item, "name", "branch_name", "region_name", "title") ?: "Option #$id"
+        val subtitle = firstStringValue(item, "code", "description")
+        SupportReferenceOption(id = id, name = name, subtitle = subtitle)
+    }
 }
 
 private fun supportUsersFromPayload(payload: JsonElement?): List<SysAdminUserUi> {

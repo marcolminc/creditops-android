@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
             val isSubScreen = currentScreen in listOf(
                 Screen.Feedback, Screen.Complaints, Screen.PrivacyPolicy, 
                 Screen.Contacts, Screen.Help, Screen.ResetPassword, Screen.CustomerDetails, Screen.CustomerOnboarding,
-                Screen.SysAdminUserDetail, Screen.SysAdminCreateUser
+                Screen.SysAdminUserDetail
             )
             
             val isMainScreen = currentScreen in listOf(
@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
             )
 
             val hideBottomBar = currentScreen in listOf(
-                Screen.SysAdminUserDetail, Screen.SysAdminCreateUser
+                Screen.SysAdminUserDetail
             )
 
             LaunchedEffect(currentScreen) {
@@ -182,7 +182,10 @@ class MainActivity : ComponentActivity() {
                                         searchVisible = sysAdminUsersSearchVisible,
                                         searchQuery = sysAdminUsersSearchQuery,
                                         onSearchQueryChange = { sysAdminUsersSearchQuery = it },
-                                        onCreateUser = { currentScreen = Screen.SysAdminCreateUser },
+                                        onUserCreated = { user ->
+                                            selectedSysAdminUser = user
+                                            sysAdminUsersRefreshKey++
+                                        },
                                         onUserClick = { user ->
                                             selectedSysAdminUser = user
                                             currentScreen = Screen.SysAdminUserDetail

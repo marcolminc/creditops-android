@@ -115,6 +115,20 @@ interface CreditOpsApi {
         @Header("Authorization") authorization: String
     ): Response<JsonElement>
 
+    @GET("branches")
+    suspend fun branches(
+        @Header("Authorization") authorization: String,
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1
+    ): Response<JsonElement>
+
+    @GET("regions")
+    suspend fun regions(
+        @Header("Authorization") authorization: String,
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1
+    ): Response<JsonElement>
+
 
 
     @GET("system/support/overview")
