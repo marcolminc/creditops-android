@@ -820,16 +820,10 @@ fun SysAdminCreateUserDialog(
 
     var regionName by remember { mutableStateOf("") }
     var regionCode by remember { mutableStateOf("") }
-    var regionStatus by remember { mutableStateOf("active") }
 
     var branchName by remember { mutableStateOf("") }
     var branchCode by remember { mutableStateOf("") }
     var branchRegion by remember { mutableStateOf<SupportReferenceOption?>(null) }
-    var branchPhone by remember { mutableStateOf("") }
-    var branchAddress by remember { mutableStateOf("") }
-    var branchLatitude by remember { mutableStateOf("") }
-    var branchLongitude by remember { mutableStateOf("") }
-    var branchStatus by remember { mutableStateOf("active") }
 
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -899,23 +893,15 @@ fun SysAdminCreateUserDialog(
         return when {
             regionName.trim().length < 3 -> "Enter a clear region name."
             regionCode.trim().length < 2 -> "Enter a short region code."
-            regionStatus !in listOf("active", "inactive") -> "Select a valid region status."
             else -> null
         }
     }
 
     fun validateBranch(): String? {
-        val lat = branchLatitude.trim().takeIf { it.isNotBlank() }?.toDoubleOrNull()
-        val lng = branchLongitude.trim().takeIf { it.isNotBlank() }?.toDoubleOrNull()
         return when {
             branchRegion == null -> "Select the region this branch belongs to."
             branchName.trim().length < 3 -> "Enter a clear branch name."
             branchCode.trim().length < 2 -> "Enter a short branch code."
-            branchLatitude.trim().isNotBlank() && lat == null -> "Latitude must be a valid number."
-            branchLongitude.trim().isNotBlank() && lng == null -> "Longitude must be a valid number."
-            lat != null && (lat < -90.0 || lat > 90.0) -> "Latitude must be between -90 and 90."
-            lng != null && (lng < -180.0 || lng > 180.0) -> "Longitude must be between -180 and 180."
-            branchStatus !in listOf("active", "inactive") -> "Select a valid branch status."
             else -> null
         }
     }
@@ -986,15 +972,13 @@ fun SysAdminCreateUserDialog(
                     auth,
                     CreateRegionRequest(
                         name = regionName.trim(),
-                        code = regionCode.trim(),
-                        status = regionStatus
+                        code = regionCode.trim()
                     )
                 )
                 if (response.isSuccessful) {
                     success = "Region created. It is now available for regional managers and branches."
                     regionName = ""
                     regionCode = ""
-                    regionStatus = "active"
                     loadReferences()
                 } else {
                     error = apiErrorMessage("Could not create region", response)
@@ -1018,8 +1002,6 @@ fun SysAdminCreateUserDialog(
             error = "Session expired. Please sign in again."
             return
         }
-        val lat = branchLatitude.trim().takeIf { it.isNotBlank() }?.toDoubleOrNull()
-        val lng = branchLongitude.trim().takeIf { it.isNotBlank() }?.toDoubleOrNull()
         loading = true
         error = null
         success = null
@@ -1030,23 +1012,13 @@ fun SysAdminCreateUserDialog(
                     CreateBranchRequest(
                         regionId = branchRegion!!.id,
                         name = branchName.trim(),
-                        code = branchCode.trim(),
-                        phone = branchPhone.trim().takeIf { it.isNotBlank() },
-                        address = branchAddress.trim().takeIf { it.isNotBlank() },
-                        latitude = lat,
-                        longitude = lng,
-                        status = branchStatus
+                        code = branchCode.trim()
                     )
                 )
                 if (response.isSuccessful) {
                     success = "Branch created. It is now available when creating Field Officer and Branch Manager accounts."
                     branchName = ""
                     branchCode = ""
-                    branchPhone = ""
-                    branchAddress = ""
-                    branchLatitude = ""
-                    branchLongitude = ""
-                    branchStatus = "active"
                     loadReferences()
                 } else {
                     error = apiErrorMessage("Could not create branch", response)
@@ -1257,13 +1229,6 @@ fun SysAdminCreateUserDialog(
                                 keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); submitRegion() }),
                                 shape = RoundedCornerShape(16.dp)
                             )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text("Status", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SupportFilterChip(label = "Active", selected = regionStatus == "active") { regionStatus = "active" }
-                                SupportFilterChip(label = "Inactive", selected = regionStatus == "inactive") { regionStatus = "inactive" }
-                            }
                         }
 
                         SupportCreateTab.Branch -> {
@@ -1295,62 +1260,10 @@ fun SysAdminCreateUserDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text("Branch code") },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); submitBranch() }),
                                 shape = RoundedCornerShape(16.dp)
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = branchPhone,
-                                onValueChange = { branchPhone = it.filter(Char::isDigit).take(13) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text("Branch phone, optional") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
-                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = branchAddress,
-                                onValueChange = { branchAddress = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text("Address, optional") },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedTextField(
-                                    value = branchLatitude,
-                                    onValueChange = { branchLatitude = it.take(16) },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    label = { Text("Latitude") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Right) }),
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                OutlinedTextField(
-                                    value = branchLongitude,
-                                    onValueChange = { branchLongitude = it.take(16) },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    label = { Text("Longitude") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); submitBranch() }),
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text("Status", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SupportFilterChip(label = "Active", selected = branchStatus == "active") { branchStatus = "active" }
-                                SupportFilterChip(label = "Inactive", selected = branchStatus == "inactive") { branchStatus = "inactive" }
-                            }
                         }
                     }
 

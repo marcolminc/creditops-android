@@ -55,19 +55,13 @@ data class CreateStaffUserRequest(
 
 data class CreateRegionRequest(
     val name: String,
-    val code: String,
-    val status: String = "active"
+    val code: String
 )
 
 data class CreateBranchRequest(
     @SerializedName("region_id") val regionId: Int,
     val name: String,
-    val code: String,
-    val phone: String? = null,
-    val address: String? = null,
-    val latitude: Double? = null,
-    val longitude: Double? = null,
-    val status: String = "active"
+    val code: String
 )
 
 data class ResetUserPinRequest(
