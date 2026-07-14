@@ -493,13 +493,7 @@ fun SysAdminUsersScreen(
         }
 
         if (loading && users.isEmpty()) {
-            SupportStatusCard(
-                icon = Icons.Default.Group,
-                title = "Loading users",
-                subtitle = "Fetching support user list.",
-                tone = SupportTone.Tertiary,
-                trailing = null
-            )
+            SupportUsersSkeleton()
         } else if (users.isEmpty()) {
             SupportEmptyState(
                 icon = Icons.Default.Group,
@@ -526,7 +520,6 @@ fun SysAdminUsersScreen(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                 }
-                Spacer(modifier = Modifier.height(70.dp))
             }
         }
         }
@@ -536,8 +529,10 @@ fun SysAdminUsersScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 18.dp, bottom = 18.dp),
-            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
-            contentColor = MaterialTheme.colorScheme.onPrimary
+            shape = RoundedCornerShape(18.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp)
         ) {
             Icon(Icons.Default.PersonAdd, contentDescription = "Create user")
         }
@@ -1115,7 +1110,7 @@ private fun SupportFilterChip(label: String, selected: Boolean, onClick: () -> U
             containerColor = MaterialTheme.colorScheme.surface,
             labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
             iconColor = MaterialTheme.colorScheme.primary,
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
             selectedLabelColor = MaterialTheme.colorScheme.primary,
             selectedLeadingIconColor = MaterialTheme.colorScheme.primary
         )
@@ -1507,13 +1502,22 @@ private fun SupportTicketRow(ticket: SupportTicketUi, onClick: () -> Unit) {
 
 @Composable
 private fun SupportDashboardSkeleton() {
-    SupportStatusCard(
-        icon = Icons.Default.SupportAgent,
-        title = "Loading support console",
-        subtitle = "Fetching support overview, users, devices, and audit events.",
-        tone = SupportTone.Tertiary,
-        trailing = null
-    )
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+    ) {
+        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            SkeletonBox(modifier = Modifier.size(36.dp), shape = RoundedCornerShape(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                SkeletonBox(modifier = Modifier.fillMaxWidth(0.65f).height(14.dp), shape = RoundedCornerShape(7.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+                SkeletonBox(modifier = Modifier.fillMaxWidth(0.90f).height(12.dp), shape = RoundedCornerShape(6.dp))
+            }
+        }
+    }
     Spacer(modifier = Modifier.height(10.dp))
     repeat(2) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1521,6 +1525,32 @@ private fun SupportDashboardSkeleton() {
             SkeletonBox(modifier = Modifier.weight(1f).height(100.dp), shape = RoundedCornerShape(16.dp))
         }
         Spacer(modifier = Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun SupportUsersSkeleton() {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(7) {
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+            ) {
+                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SkeletonBox(modifier = Modifier.size(42.dp), shape = RoundedCornerShape(12.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        SkeletonBox(modifier = Modifier.fillMaxWidth(0.52f).height(14.dp), shape = RoundedCornerShape(7.dp))
+                        Spacer(modifier = Modifier.height(7.dp))
+                        SkeletonBox(modifier = Modifier.fillMaxWidth(0.78f).height(12.dp), shape = RoundedCornerShape(6.dp))
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    SkeletonBox(modifier = Modifier.width(54.dp).height(28.dp), shape = RoundedCornerShape(14.dp))
+                }
+            }
+        }
     }
 }
 
