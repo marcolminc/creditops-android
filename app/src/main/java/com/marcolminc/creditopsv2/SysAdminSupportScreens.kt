@@ -347,6 +347,7 @@ fun SysAdminUsersScreen(
     var roleFilter by remember { mutableStateOf<String?>(null) }
     var statusFilter by remember { mutableStateOf<String?>(null) }
     var pinOnly by remember { mutableStateOf(false) }
+    val searchActive = searchQuery.trim().isNotBlank()
 
     fun loadUsers(reset: Boolean) {
         val auth = sessionManager.getAuthHeader()
@@ -359,14 +360,16 @@ fun SysAdminUsersScreen(
         val targetPage = if (reset) 1 else page + 1
         scope.launch {
             try {
+                val trimmedSearch = searchQuery.trim()
+                val searchingGlobally = trimmedSearch.isNotBlank()
                 val response = NetworkClient.api.supportUsers(
                     authorization = auth,
                     perPage = 20,
                     page = targetPage,
-                    search = searchQuery.trim().ifBlank { null },
-                    role = roleFilter,
-                    status = statusFilter,
-                    mustChangePin = pinOnly.takeIf { it }
+                    search = trimmedSearch.ifBlank { null },
+                    role = if (searchingGlobally) null else roleFilter,
+                    status = if (searchingGlobally) null else statusFilter,
+                    mustChangePin = if (searchingGlobally) null else pinOnly.takeIf { it }
                 )
                 if (response.isSuccessful) {
                     val parsed = supportUsersFromPayload(response.body())
@@ -399,7 +402,14 @@ fun SysAdminUsersScreen(
             if (searchVisible) {
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = onSearchQueryChange,
+                    onValueChange = { value ->
+                        if (value.isNotBlank()) {
+                            roleFilter = null
+                            statusFilter = null
+                            pinOnly = false
+                        }
+                        onSearchQueryChange(value)
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     placeholder = { Text("Search by name, phone, branch, or role") },
@@ -414,40 +424,51 @@ fun SysAdminUsersScreen(
                     shape = RoundedCornerShape(16.dp)
                 )
 
+                if (searchActive) {
+                    Text(
+                        text = "Searching all account types",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SupportFilterChip("All", roleFilter == null && statusFilter == null && !pinOnly) {
-                    roleFilter = null
-                    statusFilter = null
-                    pinOnly = false
-                }
-                SupportFilterChip("Must change PIN", pinOnly) {
-                    pinOnly = true
-                    statusFilter = null
-                    roleFilter = null
-                }
-                SupportFilterChip("Disabled", statusFilter == "disabled") {
-                    statusFilter = "disabled"
-                    roleFilter = null
-                    pinOnly = false
-                }
-                listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin").forEach { role ->
-                    SupportFilterChip(role, roleFilter == role) {
-                        roleFilter = role
+            if (!searchActive) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SupportFilterChip("All", roleFilter == null && statusFilter == null && !pinOnly) {
+                        roleFilter = null
                         statusFilter = null
                         pinOnly = false
                     }
+                    SupportFilterChip("Must change PIN", pinOnly) {
+                        pinOnly = true
+                        statusFilter = null
+                        roleFilter = null
+                    }
+                    SupportFilterChip("Disabled", statusFilter == "disabled") {
+                        statusFilter = "disabled"
+                        roleFilter = null
+                        pinOnly = false
+                    }
+                    listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin").forEach { role ->
+                        SupportFilterChip(role, roleFilter == role) {
+                            roleFilter = role
+                            statusFilter = null
+                            pinOnly = false
+                        }
+                    }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+            }
 
         error?.let {
             SupportStatusCard(
@@ -878,7 +899,24 @@ private fun SupportFilterChip(label: String, selected: Boolean, onClick: () -> U
         selected = selected,
         onClick = onClick,
         label = { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
-        leadingIcon = if (selected) { { Icon(Icons.Default.CheckCircle, null, modifier = Modifier.size(16.dp)) } } else null
+        leadingIcon = if (selected) { { Icon(Icons.Default.CheckCircle, null, modifier = Modifier.size(16.dp)) } } else null,
+        shape = RoundedCornerShape(50),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+            borderWidth = 1.dp,
+            selectedBorderWidth = 1.dp
+        ),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            iconColor = MaterialTheme.colorScheme.primary,
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.primary,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.primary
+        )
     )
 }
 
@@ -888,7 +926,7 @@ private fun SysAdminUserRow(user: SysAdminUserUi, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -1101,7 +1139,7 @@ private fun RoleChip(label: String) {
     Surface(
         shape = RoundedCornerShape(50),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -1138,7 +1176,7 @@ private fun SupportStatusCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -1188,7 +1226,7 @@ private fun SupportMetricCard(
         modifier = modifier.height(100.dp),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(12.dp),
@@ -1220,7 +1258,7 @@ private fun SupportTicketRow(ticket: SupportTicketUi, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -1299,8 +1337,8 @@ private fun SupportEmptyTickets() {
 private fun supportToneColor(tone: SupportTone): Color {
     return when (tone) {
         SupportTone.Primary -> MaterialTheme.colorScheme.primary
-        SupportTone.Success -> Color(0xFF2E7D32)
-        SupportTone.Warning -> Color(0xFFF39C12)
+        SupportTone.Success -> MaterialTheme.colorScheme.primary
+        SupportTone.Warning -> MaterialTheme.colorScheme.secondary
         SupportTone.Error -> MaterialTheme.colorScheme.error
         SupportTone.Tertiary -> MaterialTheme.colorScheme.tertiary
     }
@@ -1310,7 +1348,7 @@ private fun supportToneColor(tone: SupportTone): Color {
 private fun supportTypeColor(type: SupportTicketType): Color {
     return when (type) {
         SupportTicketType.ResetPin -> MaterialTheme.colorScheme.tertiary
-        SupportTicketType.DisableDevice -> Color(0xFFF39C12)
+        SupportTicketType.DisableDevice -> MaterialTheme.colorScheme.secondary
         SupportTicketType.ForceLogout -> MaterialTheme.colorScheme.error
         SupportTicketType.CreateUser -> MaterialTheme.colorScheme.primary
         SupportTicketType.General -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.60f)

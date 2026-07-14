@@ -12,7 +12,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.marcolminc.creditopsv2.ui.theme.NeumorphTheme
@@ -326,7 +325,7 @@ fun GlobalBottomBar(currentScreen: Screen, userRole: String?, onNavigate: (Scree
                     selectedTextColor = MaterialTheme.colorScheme.primary,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    indicatorColor = Color.Transparent
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
                 )
             )
         }
