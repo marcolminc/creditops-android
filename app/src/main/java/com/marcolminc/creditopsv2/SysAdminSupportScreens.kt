@@ -31,6 +31,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.FocusDirection
@@ -408,6 +409,7 @@ fun SysAdminUsersScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .blur(if (showCreateUserDialog) 10.dp else 0.dp)
                 .padding(horizontal = 18.dp, vertical = 10.dp)
         ) {
             if (searchVisible) {
@@ -528,8 +530,9 @@ fun SysAdminUsersScreen(
             onClick = { showCreateUserDialog = true },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
+                .blur(if (showCreateUserDialog) 10.dp else 0.dp)
                 .padding(end = 18.dp, bottom = 18.dp),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(20.dp),
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp)
@@ -871,15 +874,15 @@ fun SysAdminCreateUserDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f))
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        contentAlignment = Alignment.Center
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.18f))
+            .padding(horizontal = 18.dp)
+            .padding(top = 14.dp, bottom = 14.dp),
+        contentAlignment = Alignment.TopCenter
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.92f)
-                .imePadding(),
+                .fillMaxHeight(0.82f),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,
@@ -887,21 +890,32 @@ fun SysAdminCreateUserDialog(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 3.dp,
+                    tonalElevation = 1.dp
                 ) {
-                    Text(
-                        text = "Create user",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close create user")
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 58.dp)
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Create user",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close create user")
+                        }
                     }
                 }
 
@@ -910,6 +924,7 @@ fun SysAdminCreateUserDialog(
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 18.dp)
+                        .imePadding()
                 ) {
                     error?.let {
                         SupportStatusCard(Icons.Default.ErrorOutline, it, "Check the highlighted details, then try again.", SupportTone.Error, null)
@@ -997,20 +1012,27 @@ fun SysAdminCreateUserDialog(
                         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); submit() }),
                         shape = RoundedCornerShape(16.dp)
                     )
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(120.dp))
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 6.dp,
+                    tonalElevation = 1.dp
                 ) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), enabled = !loading) {
-                        Text("Cancel")
-                    }
-                    Button(onClick = { submit() }, modifier = Modifier.weight(1f), enabled = !loading) {
-                        Text(if (loading) "Creating..." else "Create")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), enabled = !loading) {
+                            Text("Cancel")
+                        }
+                        Button(onClick = { submit() }, modifier = Modifier.weight(1f), enabled = !loading) {
+                            Text(if (loading) "Creating..." else "Create")
+                        }
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package com.marcolminc.creditopsv2
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -12,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.marcolminc.creditopsv2.ui.theme.NeumorphTheme
@@ -69,6 +71,16 @@ class MainActivity : ComponentActivity() {
             }
 
             val toggleThemeAction = { isDarkTheme = !isDarkTheme }
+
+            DisposableEffect(currentScreen) {
+                val softInputMode = if (currentScreen == Screen.SysAdminUsers) {
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                } else {
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                }
+                window.setSoftInputMode(softInputMode)
+                onDispose { }
+            }
             
             val navigateToAction: (Screen) -> Unit = { screen -> currentScreen = screen }
 
@@ -328,7 +340,7 @@ fun GlobalBottomBar(currentScreen: Screen, userRole: String?, onNavigate: (Scree
                     selectedTextColor = MaterialTheme.colorScheme.primary,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                    indicatorColor = Color.Transparent
                 )
             )
         }
