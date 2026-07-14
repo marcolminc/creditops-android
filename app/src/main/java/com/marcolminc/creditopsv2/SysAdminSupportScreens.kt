@@ -73,6 +73,8 @@ private data class SupportTicketUi(
 
 private enum class SupportTicketType { ResetPin, DisableDevice, ForceLogout, CreateUser, General }
 
+private enum class SupportCreateTab(val label: String) { User("User"), Region("Region"), Branch("Branch") }
+
 
 data class SysAdminUserUi(
     val id: Int,
@@ -89,19 +91,41 @@ data class SysAdminUserUi(
 ) {
     val isDisabled: Boolean get() = status.lowercase(Locale.ROOT).contains("disabled")
 
-    fun roleLabel(): String = role.replace('_', ' ').uppercase(Locale.ROOT)
+    fun roleLabel(): String = supportRoleLabel(role)
 
     fun scopeLabel(): String {
         return when {
             !branchName.isNullOrBlank() -> branchName
             !regionName.isNullOrBlank() -> regionName
-            branchId != null -> "Branch #$branchId"
-            regionId != null -> "Region #$regionId"
+            branchId != null -> "Assigned branch"
+            regionId != null -> "Assigned region"
             role == "sys_admin" -> "Support"
+            role in listOf("ceo", "auditor") -> "All branches"
             else -> "No branch/region"
         }
     }
 }
+
+private fun supportRoleLabel(role: String): String = when (role) {
+    "fo" -> "Field Officer"
+    "bm" -> "Branch Manager"
+    "rm" -> "Regional Manager"
+    "ceo" -> "CEO"
+    "auditor" -> "Auditor"
+    "sys_admin" -> "System Admin"
+    else -> role.replace('_', ' ').split(' ').joinToString(" ") { word ->
+        word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+    }
+}
+
+private fun supportRoleOptions(): List<Pair<String, String>> = listOf(
+    "fo" to "Field Officer",
+    "bm" to "Branch Manager",
+    "rm" to "Regional Manager",
+    "ceo" to "CEO",
+    "auditor" to "Auditor",
+    "sys_admin" to "System Admin"
+)
 
 private data class SupportReferenceOption(
     val id: Int,
@@ -471,8 +495,8 @@ fun SysAdminUsersScreen(
                         roleFilter = null
                         pinOnly = false
                     }
-                    listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin").forEach { role ->
-                        SupportFilterChip(role, roleFilter == role) {
+                    supportRoleOptions().forEach { (role, label) ->
+                        SupportFilterChip(label, roleFilter == role) {
                             roleFilter = role
                             statusFilter = null
                             pinOnly = false
@@ -526,7 +550,7 @@ fun SysAdminUsersScreen(
         }
         }
 
-        FloatingActionButton(
+        ExtendedFloatingActionButton(
             onClick = { showCreateUserDialog = true },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -535,10 +559,10 @@ fun SysAdminUsersScreen(
             shape = RoundedCornerShape(20.dp),
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp)
-        ) {
-            Icon(Icons.Default.PersonAdd, contentDescription = "Create user")
-        }
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
+            icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
+            text = { Text("Add") }
+        )
 
         if (showCreateUserDialog) {
             SysAdminCreateUserDialog(
@@ -784,6 +808,8 @@ fun SysAdminCreateUserDialog(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
+    var selectedTab by remember { mutableStateOf(SupportCreateTab.User) }
+
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("fo") }
@@ -791,8 +817,23 @@ fun SysAdminCreateUserDialog(
     var selectedRegion by remember { mutableStateOf<SupportReferenceOption?>(null) }
     var temporaryPin by remember { mutableStateOf("") }
     var supportReason by remember { mutableStateOf("") }
+
+    var regionName by remember { mutableStateOf("") }
+    var regionCode by remember { mutableStateOf("") }
+    var regionStatus by remember { mutableStateOf("active") }
+
+    var branchName by remember { mutableStateOf("") }
+    var branchCode by remember { mutableStateOf("") }
+    var branchRegion by remember { mutableStateOf<SupportReferenceOption?>(null) }
+    var branchPhone by remember { mutableStateOf("") }
+    var branchAddress by remember { mutableStateOf("") }
+    var branchLatitude by remember { mutableStateOf("") }
+    var branchLongitude by remember { mutableStateOf("") }
+    var branchStatus by remember { mutableStateOf("active") }
+
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var success by remember { mutableStateOf<String?>(null) }
     var referencesLoading by remember { mutableStateOf(false) }
     var referenceError by remember { mutableStateOf<String?>(null) }
     var branches by remember { mutableStateOf<List<SupportReferenceOption>>(emptyList()) }
@@ -823,6 +864,12 @@ fun SysAdminCreateUserDialog(
 
     LaunchedEffect(Unit) { loadReferences() }
 
+    LaunchedEffect(selectedTab) {
+        error = null
+        success = null
+        focusManager.clearFocus()
+    }
+
     LaunchedEffect(role) {
         when (role) {
             "fo", "bm" -> selectedRegion = null
@@ -834,22 +881,47 @@ fun SysAdminCreateUserDialog(
         }
     }
 
-    fun validate(): String? {
+    fun validateUser(): String? {
         val digits = phone.filter { it.isDigit() }
         return when {
             name.trim().length < 3 -> "Enter the user's full name."
             !(digits.length == 10 && digits.startsWith("0")) -> "Phone must use local format, for example 0712345678."
             role !in listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin") -> "Select a valid role."
-            role in listOf("fo", "bm") && selectedBranch == null -> "Select the branch for this ${role.uppercase(Locale.ROOT)} account."
-            role == "rm" && selectedRegion == null -> "Select the region for this RM account."
+            role in listOf("fo", "bm") && selectedBranch == null -> "Select the branch for this ${supportRoleLabel(role)} account."
+            role == "rm" && selectedRegion == null -> "Select the region for this Regional Manager account."
             temporaryPin.length != 6 || temporaryPin.any { !it.isDigit() } -> "Temporary PIN must be exactly 6 digits."
             supportReason.trim().length < 10 -> "Support reason must explain why this account is being created."
             else -> null
         }
     }
 
-    fun submit() {
-        val validation = validate()
+    fun validateRegion(): String? {
+        return when {
+            regionName.trim().length < 3 -> "Enter a clear region name."
+            regionCode.trim().length < 2 -> "Enter a short region code."
+            regionStatus !in listOf("active", "inactive") -> "Select a valid region status."
+            else -> null
+        }
+    }
+
+    fun validateBranch(): String? {
+        val lat = branchLatitude.trim().takeIf { it.isNotBlank() }?.toDoubleOrNull()
+        val lng = branchLongitude.trim().takeIf { it.isNotBlank() }?.toDoubleOrNull()
+        return when {
+            branchRegion == null -> "Select the region this branch belongs to."
+            branchName.trim().length < 3 -> "Enter a clear branch name."
+            branchCode.trim().length < 2 -> "Enter a short branch code."
+            branchLatitude.trim().isNotBlank() && lat == null -> "Latitude must be a valid number."
+            branchLongitude.trim().isNotBlank() && lng == null -> "Longitude must be a valid number."
+            lat != null && (lat < -90.0 || lat > 90.0) -> "Latitude must be between -90 and 90."
+            lng != null && (lng < -180.0 || lng > 180.0) -> "Longitude must be between -180 and 180."
+            branchStatus !in listOf("active", "inactive") -> "Select a valid branch status."
+            else -> null
+        }
+    }
+
+    fun submitUser() {
+        val validation = validateUser()
         if (validation != null) {
             error = validation
             return
@@ -861,6 +933,7 @@ fun SysAdminCreateUserDialog(
         }
         loading = true
         error = null
+        success = null
         scope.launch {
             try {
                 val response = NetworkClient.api.createStaffUser(
@@ -893,10 +966,110 @@ fun SysAdminCreateUserDialog(
         }
     }
 
+    fun submitRegion() {
+        val validation = validateRegion()
+        if (validation != null) {
+            error = validation
+            return
+        }
+        val auth = sessionManager.getAuthHeader()
+        if (auth == null) {
+            error = "Session expired. Please sign in again."
+            return
+        }
+        loading = true
+        error = null
+        success = null
+        scope.launch {
+            try {
+                val response = NetworkClient.api.createRegion(
+                    auth,
+                    CreateRegionRequest(
+                        name = regionName.trim(),
+                        code = regionCode.trim(),
+                        status = regionStatus
+                    )
+                )
+                if (response.isSuccessful) {
+                    success = "Region created. It is now available for regional managers and branches."
+                    regionName = ""
+                    regionCode = ""
+                    regionStatus = "active"
+                    loadReferences()
+                } else {
+                    error = apiErrorMessage("Could not create region", response)
+                }
+            } catch (e: Exception) {
+                error = "Could not create region: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun submitBranch() {
+        val validation = validateBranch()
+        if (validation != null) {
+            error = validation
+            return
+        }
+        val auth = sessionManager.getAuthHeader()
+        if (auth == null) {
+            error = "Session expired. Please sign in again."
+            return
+        }
+        val lat = branchLatitude.trim().takeIf { it.isNotBlank() }?.toDoubleOrNull()
+        val lng = branchLongitude.trim().takeIf { it.isNotBlank() }?.toDoubleOrNull()
+        loading = true
+        error = null
+        success = null
+        scope.launch {
+            try {
+                val response = NetworkClient.api.createBranch(
+                    auth,
+                    CreateBranchRequest(
+                        regionId = branchRegion!!.id,
+                        name = branchName.trim(),
+                        code = branchCode.trim(),
+                        phone = branchPhone.trim().takeIf { it.isNotBlank() },
+                        address = branchAddress.trim().takeIf { it.isNotBlank() },
+                        latitude = lat,
+                        longitude = lng,
+                        status = branchStatus
+                    )
+                )
+                if (response.isSuccessful) {
+                    success = "Branch created. It is now available when creating Field Officer and Branch Manager accounts."
+                    branchName = ""
+                    branchCode = ""
+                    branchPhone = ""
+                    branchAddress = ""
+                    branchLatitude = ""
+                    branchLongitude = ""
+                    branchStatus = "active"
+                    loadReferences()
+                } else {
+                    error = apiErrorMessage("Could not create branch", response)
+                }
+            } catch (e: Exception) {
+                error = "Could not create branch: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    val tabs = SupportCreateTab.values().toList()
+    val submitLabel = when (selectedTab) {
+        SupportCreateTab.User -> "Create user"
+        SupportCreateTab.Region -> "Create region"
+        SupportCreateTab.Branch -> "Create branch"
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.18f))
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.08f))
             .padding(horizontal = 18.dp)
             .padding(top = 14.dp, bottom = 14.dp),
         contentAlignment = Alignment.TopCenter
@@ -904,17 +1077,17 @@ fun SysAdminCreateUserDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.82f),
+                .fillMaxHeight(0.84f),
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            color = MaterialTheme.colorScheme.background.copy(alpha = 0.97f),
+            tonalElevation = 3.dp,
             shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.99f),
                     shadowElevation = 3.dp,
                     tonalElevation = 1.dp
                 ) {
@@ -926,7 +1099,7 @@ fun SysAdminCreateUserDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Create user",
+                            text = "Create",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -936,7 +1109,7 @@ fun SysAdminCreateUserDialog(
                             onClick = onDismiss,
                             modifier = Modifier.align(Alignment.CenterEnd)
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Close create user")
+                            Icon(Icons.Default.Close, contentDescription = "Close create panel")
                         }
                     }
                 }
@@ -948,98 +1121,245 @@ fun SysAdminCreateUserDialog(
                         .padding(horizontal = 18.dp)
                         .imePadding()
                 ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TabRow(
+                        selectedTabIndex = tabs.indexOf(selectedTab),
+                        containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.97f),
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ) {
+                        tabs.forEach { tab ->
+                            Tab(
+                                selected = selectedTab == tab,
+                                onClick = { selectedTab = tab },
+                                text = { Text(tab.label, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+
                     error?.let {
                         SupportStatusCard(Icons.Default.ErrorOutline, it, "Check the highlighted details, then try again.", SupportTone.Error, null)
                         Spacer(modifier = Modifier.height(10.dp))
                     }
-                    referenceError?.let {
-                        SupportStatusCard(Icons.Default.ErrorOutline, it, "Open the form again or continue with roles that do not need a branch or region.", SupportTone.Warning, null)
+                    success?.let {
+                        SupportStatusCard(Icons.Default.CheckCircle, it, "Branch and region selectors refresh automatically.", SupportTone.Success, null)
                         Spacer(modifier = Modifier.height(10.dp))
                     }
-
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Full name") },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it.filter(Char::isDigit).take(10) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Phone number") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                        shape = RoundedCornerShape(16.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text("Role", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf("fo", "bm", "rm", "ceo", "auditor", "sys_admin").forEach { value ->
-                            SupportFilterChip(label = value, selected = role == value) { role = value }
+                    if (selectedTab != SupportCreateTab.Region) {
+                        referenceError?.let {
+                            SupportStatusCard(Icons.Default.ErrorOutline, it, "Create Region can still be used. Branch and user branch selectors need the list to load.", SupportTone.Warning, null)
+                            Spacer(modifier = Modifier.height(10.dp))
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-                    when (role) {
-                        "fo", "bm" -> SupportReferenceDropdown(
-                            label = "Branch",
-                            selected = selectedBranch,
-                            options = branches,
-                            loading = referencesLoading,
-                            emptyLabel = "No branches found",
-                            onSelected = { selectedBranch = it }
-                        )
-                        "rm" -> SupportReferenceDropdown(
-                            label = "Region",
-                            selected = selectedRegion,
-                            options = regions,
-                            loading = referencesLoading,
-                            emptyLabel = "No regions found",
-                            onSelected = { selectedRegion = it }
-                        )
-                        else -> SupportScopeInfo("This role is not tied to a single branch or region.")
+                    when (selectedTab) {
+                        SupportCreateTab.User -> {
+                            OutlinedTextField(
+                                value = name,
+                                onValueChange = { name = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Full name") },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = phone,
+                                onValueChange = { phone = it.filter(Char::isDigit).take(10) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Phone number") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text("Role", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                supportRoleOptions().forEach { (value, label) ->
+                                    SupportFilterChip(label = label, selected = role == value) { role = value }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                            when (role) {
+                                "fo", "bm" -> SupportReferenceDropdown(
+                                    label = "Branch",
+                                    selected = selectedBranch,
+                                    options = branches,
+                                    loading = referencesLoading,
+                                    emptyLabel = "No branches found",
+                                    onSelected = { selectedBranch = it }
+                                )
+                                "rm" -> SupportReferenceDropdown(
+                                    label = "Region",
+                                    selected = selectedRegion,
+                                    options = regions,
+                                    loading = referencesLoading,
+                                    emptyLabel = "No regions found",
+                                    onSelected = { selectedRegion = it }
+                                )
+                                else -> SupportScopeInfo("This role is not tied to a single branch or region.")
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = temporaryPin,
+                                onValueChange = { temporaryPin = it.filter(Char::isDigit).take(6) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Temporary PIN") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = supportReason,
+                                onValueChange = { supportReason = it },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+                                label = { Text("Support reason") },
+                                minLines = 3,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); submitUser() }),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                        }
+
+                        SupportCreateTab.Region -> {
+                            SupportScopeInfo("Create a region before assigning Regional Managers or adding branches under that area.")
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = regionName,
+                                onValueChange = { regionName = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Region name") },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = regionCode,
+                                onValueChange = { regionCode = it.uppercase(Locale.ROOT).take(30) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Region code") },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); submitRegion() }),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text("Status", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SupportFilterChip(label = "Active", selected = regionStatus == "active") { regionStatus = "active" }
+                                SupportFilterChip(label = "Inactive", selected = regionStatus == "inactive") { regionStatus = "inactive" }
+                            }
+                        }
+
+                        SupportCreateTab.Branch -> {
+                            SupportScopeInfo("Create a branch under an active region before assigning Field Officers or Branch Managers.")
+                            Spacer(modifier = Modifier.height(10.dp))
+                            SupportReferenceDropdown(
+                                label = "Region",
+                                selected = branchRegion,
+                                options = regions,
+                                loading = referencesLoading,
+                                emptyLabel = "No regions found",
+                                onSelected = { branchRegion = it }
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = branchName,
+                                onValueChange = { branchName = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Branch name") },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = branchCode,
+                                onValueChange = { branchCode = it.uppercase(Locale.ROOT).take(30) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Branch code") },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = branchPhone,
+                                onValueChange = { branchPhone = it.filter(Char::isDigit).take(13) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Branch phone, optional") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = branchAddress,
+                                onValueChange = { branchAddress = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Address, optional") },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = branchLatitude,
+                                    onValueChange = { branchLatitude = it.take(16) },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    label = { Text("Latitude") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Right) }),
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                OutlinedTextField(
+                                    value = branchLongitude,
+                                    onValueChange = { branchLongitude = it.take(16) },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    label = { Text("Longitude") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); submitBranch() }),
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text("Status", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SupportFilterChip(label = "Active", selected = branchStatus == "active") { branchStatus = "active" }
+                                SupportFilterChip(label = "Inactive", selected = branchStatus == "inactive") { branchStatus = "inactive" }
+                            }
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = temporaryPin,
-                        onValueChange = { temporaryPin = it.filter(Char::isDigit).take(6) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Temporary PIN") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = supportReason,
-                        onValueChange = { supportReason = it },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
-                        label = { Text("Support reason") },
-                        minLines = 3,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); submit() }),
-                        shape = RoundedCornerShape(16.dp)
-                    )
                     Spacer(modifier = Modifier.height(120.dp))
                 }
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.99f),
                     shadowElevation = 6.dp,
                     tonalElevation = 1.dp
                 ) {
@@ -1052,8 +1372,18 @@ fun SysAdminCreateUserDialog(
                         OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), enabled = !loading) {
                             Text("Cancel")
                         }
-                        Button(onClick = { submit() }, modifier = Modifier.weight(1f), enabled = !loading) {
-                            Text(if (loading) "Creating..." else "Create")
+                        Button(
+                            onClick = {
+                                when (selectedTab) {
+                                    SupportCreateTab.User -> submitUser()
+                                    SupportCreateTab.Region -> submitRegion()
+                                    SupportCreateTab.Branch -> submitBranch()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = !loading
+                        ) {
+                            Text(if (loading) "Creating..." else submitLabel)
                         }
                     }
                 }

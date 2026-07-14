@@ -44,6 +44,23 @@ data class CreateStaffUserRequest(
     @SerializedName("support_reason") val supportReason: String
 )
 
+data class CreateRegionRequest(
+    val name: String,
+    val code: String,
+    val status: String = "active"
+)
+
+data class CreateBranchRequest(
+    @SerializedName("region_id") val regionId: Int,
+    val name: String,
+    val code: String,
+    val phone: String? = null,
+    val address: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val status: String = "active"
+)
+
 data class ResetUserPinRequest(
     @SerializedName("temporary_pin") val temporaryPin: String,
     @SerializedName("support_reason") val supportReason: String

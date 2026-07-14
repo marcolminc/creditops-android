@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                                     Screen.Dashboard -> "CreditOps"
                                     Screen.SysAdminDashboard -> "Support Console"
                                     Screen.SysAdminUsers -> "Users"
-                                    Screen.SysAdminUserDetail -> selectedSysAdminUser?.name ?: "User Detail"
+                                    Screen.SysAdminUserDetail -> "User Details"
                                     Screen.SysAdminCreateUser -> "Create Support User"
                                     Screen.SysAdminDevices -> "Devices"
                                     Screen.SysAdminAudits -> "Audits"

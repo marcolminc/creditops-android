@@ -8,6 +8,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Multipart
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Part
 import retrofit2.http.Path
@@ -129,7 +130,55 @@ interface CreditOpsApi {
         @Query("page") page: Int = 1
     ): Response<JsonElement>
 
+    @POST("regions")
+    suspend fun createRegion(
+        @Header("Authorization") authorization: String,
+        @Body request: CreateRegionRequest
+    ): Response<JsonElement>
 
+    @PATCH("regions/{region}")
+    suspend fun updateRegion(
+        @Header("Authorization") authorization: String,
+        @Path("region") regionId: Int,
+        @Body request: CreateRegionRequest
+    ): Response<JsonElement>
+
+    @POST("regions/{region}/activate")
+    suspend fun activateRegion(
+        @Header("Authorization") authorization: String,
+        @Path("region") regionId: Int
+    ): Response<JsonElement>
+
+    @POST("regions/{region}/deactivate")
+    suspend fun deactivateRegion(
+        @Header("Authorization") authorization: String,
+        @Path("region") regionId: Int
+    ): Response<JsonElement>
+
+    @POST("branches")
+    suspend fun createBranch(
+        @Header("Authorization") authorization: String,
+        @Body request: CreateBranchRequest
+    ): Response<JsonElement>
+
+    @PATCH("branches/{branch}")
+    suspend fun updateBranch(
+        @Header("Authorization") authorization: String,
+        @Path("branch") branchId: Int,
+        @Body request: CreateBranchRequest
+    ): Response<JsonElement>
+
+    @POST("branches/{branch}/activate")
+    suspend fun activateBranch(
+        @Header("Authorization") authorization: String,
+        @Path("branch") branchId: Int
+    ): Response<JsonElement>
+
+    @POST("branches/{branch}/deactivate")
+    suspend fun deactivateBranch(
+        @Header("Authorization") authorization: String,
+        @Path("branch") branchId: Int
+    ): Response<JsonElement>
 
     @GET("system/support/overview")
     suspend fun supportOverview(

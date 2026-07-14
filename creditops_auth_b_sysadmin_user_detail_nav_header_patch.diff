@@ -1,0 +1,115 @@
+diff -ruN a/app/src/main/java/com/marcolminc/creditopsv2/MainActivity.kt b/app/src/main/java/com/marcolminc/creditopsv2/MainActivity.kt
+--- a/app/src/main/java/com/marcolminc/creditopsv2/MainActivity.kt	2026-07-14 11:08:33.880091794 +0000
++++ b/app/src/main/java/com/marcolminc/creditopsv2/MainActivity.kt	2026-07-14 11:08:33.902115045 +0000
+@@ -54,10 +54,6 @@
+                 Screen.SysAdminDashboard, Screen.SysAdminUsers, Screen.SysAdminDevices, Screen.SysAdminAudits
+             )
+ 
+-            val hideBottomBar = currentScreen in listOf(
+-                Screen.SysAdminUserDetail
+-            )
+-
+             LaunchedEffect(currentScreen) {
+                 if (isMainScreen) {
+                     lastMainScreen = currentScreen
+@@ -161,13 +157,11 @@
+                                 )
+                             },
+                             bottomBar = {
+-                                if (!hideBottomBar) {
+-                                    GlobalBottomBar(
+-                                        currentScreen = currentScreen,
+-                                        userRole = loggedInUser?.role,
+-                                        onNavigate = navigateToAction
+-                                    )
+-                                }
++                                GlobalBottomBar(
++                                    currentScreen = currentScreen,
++                                    userRole = loggedInUser?.role,
++                                    onNavigate = navigateToAction
++                                )
+                             },
+                             containerColor = MaterialTheme.colorScheme.background
+                         ) { padding ->
+@@ -316,7 +310,8 @@
+         }
+ 
+         navItems.forEach { (screen, icon, label) ->
+-            val isSelected = currentScreen == screen
++            val isSelected = currentScreen == screen ||
++                (userRole == "sys_admin" && currentScreen == Screen.SysAdminUserDetail && screen == Screen.SysAdminUsers)
+             NavigationBarItem(
+                 icon = { 
+                     Icon(
+diff -ruN a/app/src/main/java/com/marcolminc/creditopsv2/SysAdminSupportScreens.kt b/app/src/main/java/com/marcolminc/creditopsv2/SysAdminSupportScreens.kt
+--- a/app/src/main/java/com/marcolminc/creditopsv2/SysAdminSupportScreens.kt	2026-07-14 11:08:33.891444754 +0000
++++ b/app/src/main/java/com/marcolminc/creditopsv2/SysAdminSupportScreens.kt	2026-07-14 11:08:33.915944596 +0000
+@@ -694,30 +694,52 @@
+             .padding(horizontal = 20.dp, vertical = 12.dp)
+             .verticalScroll(rememberScrollState())
+     ) {
+-        Row(verticalAlignment = Alignment.CenterVertically) {
+-            FilledTonalIconButton(onClick = onBack) {
+-                Icon(Icons.Default.ArrowBack, contentDescription = "Back to users")
+-            }
+-            Spacer(modifier = Modifier.width(10.dp))
+-            Column(modifier = Modifier.weight(1f)) {
+-                RoleChip("System Admin · User Detail")
+-                Text(current.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+-                Text(
+-                    text = "${current.phone} · ${current.roleLabel()} · ${current.scopeLabel()}",
+-                    style = MaterialTheme.typography.bodySmall,
+-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+-                )
++        Column(
++            modifier = Modifier.fillMaxWidth(),
++            horizontalAlignment = Alignment.CenterHorizontally
++        ) {
++            Surface(
++                modifier = Modifier.size(72.dp),
++                shape = CircleShape,
++                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
++                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
++            ) {
++                Box(contentAlignment = Alignment.Center) {
++                    Icon(
++                        imageVector = Icons.Default.Person,
++                        contentDescription = null,
++                        tint = MaterialTheme.colorScheme.primary,
++                        modifier = Modifier.size(34.dp)
++                    )
++                }
+             }
++            Spacer(modifier = Modifier.height(10.dp))
++            Text(
++                text = current.name,
++                style = MaterialTheme.typography.titleMedium,
++                fontWeight = FontWeight.Bold,
++                color = MaterialTheme.colorScheme.onSurface
++            )
++            Text(
++                text = current.roleLabel(),
++                style = MaterialTheme.typography.bodySmall,
++                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
++            )
++            Text(
++                text = current.scopeLabel(),
++                style = MaterialTheme.typography.labelSmall,
++                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f)
++            )
+         }
+ 
+-        Spacer(modifier = Modifier.height(14.dp))
++        Spacer(modifier = Modifier.height(16.dp))
+ 
+         message?.let {
+-            SupportStatusCard(Icons.Default.CheckCircle, it, "The action was recorded with support_reason.", SupportTone.Success, null)
++            SupportStatusCard(Icons.Default.CheckCircle, it, "Action completed successfully.", SupportTone.Success, null)
+             Spacer(modifier = Modifier.height(10.dp))
+         }
+         error?.let {
+-            SupportStatusCard(Icons.Default.ErrorOutline, it, "Review the support reason, temporary PIN, and permissions.", SupportTone.Error, null)
++            SupportStatusCard(Icons.Default.ErrorOutline, it, "Check the details and try again.", SupportTone.Error, null)
+             Spacer(modifier = Modifier.height(10.dp))
+         }
+ 
