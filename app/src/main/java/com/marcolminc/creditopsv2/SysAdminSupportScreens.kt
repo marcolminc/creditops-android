@@ -1051,7 +1051,7 @@ fun SysAdminCreateUserDialog(
                 .fillMaxWidth()
                 .fillMaxHeight(0.84f),
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.background.copy(alpha = 0.97f),
+            color = MaterialTheme.colorScheme.surface,
             tonalElevation = 3.dp,
             shadowElevation = 8.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
@@ -1059,7 +1059,7 @@ fun SysAdminCreateUserDialog(
             Column(modifier = Modifier.fillMaxSize()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.99f),
+                    color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 3.dp,
                     tonalElevation = 1.dp
                 ) {
@@ -1096,7 +1096,7 @@ fun SysAdminCreateUserDialog(
                     Spacer(modifier = Modifier.height(12.dp))
                     TabRow(
                         selectedTabIndex = tabs.indexOf(selectedTab),
-                        containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.97f),
+                        containerColor = MaterialTheme.colorScheme.surface,
                         contentColor = MaterialTheme.colorScheme.primary
                     ) {
                         tabs.forEach { tab ->
@@ -1272,7 +1272,7 @@ fun SysAdminCreateUserDialog(
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.99f),
+                    color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 6.dp,
                     tonalElevation = 1.dp
                 ) {
@@ -1335,7 +1335,11 @@ private fun SupportReferenceDropdown(
             }
             Text("⌄", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+        ) {
             if (options.isEmpty()) {
                 DropdownMenuItem(text = { Text(emptyLabel) }, onClick = { expanded = false })
             } else {
@@ -1491,6 +1495,7 @@ private fun ResetPinDialog(user: SysAdminUserUi, onDismiss: () -> Unit, onSubmit
     var validation by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("Reset PIN") },
         text = {
             Column {
@@ -1528,6 +1533,7 @@ private fun ForceLogoutDialog(user: SysAdminUserUi, onDismiss: () -> Unit, onSub
     var validation by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("Force logout ${user.name}?") },
         text = {
             Column {
