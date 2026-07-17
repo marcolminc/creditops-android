@@ -106,6 +106,111 @@ data class SysAdminUserUi(
     }
 }
 
+
+
+private data class SysAdminDeviceUi(
+    val id: Int,
+    val userId: Int? = null,
+    val userName: String = "Unknown user",
+    val userPhone: String? = null,
+    val userRole: String? = null,
+    val deviceId: String = "",
+    val deviceName: String = "Unknown device",
+    val platform: String = "android",
+    val appVersion: String? = null,
+    val osVersion: String? = null,
+    val status: String = "active",
+    val lastSeenAt: String? = null
+) {
+    val isDisabled: Boolean get() = status.lowercase(Locale.ROOT).contains("disabled")
+
+    fun ownerLabel(): String {
+        val roleLabel = userRole?.takeIf { it.isNotBlank() }?.let { supportRoleLabel(it) }
+        return listOfNotNull(userName, roleLabel).joinToString(" · ")
+    }
+
+    fun deviceSubtitle(): String {
+        return listOfNotNull(
+            platform.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() },
+            osVersion?.takeIf { it.isNotBlank() }?.let { "OS $it" },
+            appVersion?.takeIf { it.isNotBlank() }?.let { "App $it" }
+        ).joinToString(" · ").ifBlank { "Device metadata not captured" }
+    }
+}
+
+private enum class SupportDeviceActionType { Disable, Reactivate, RemoteWipe, Remove }
+
+private data class SupportDeviceActionRequestUi(
+    val device: SysAdminDeviceUi,
+    val type: SupportDeviceActionType
+)
+
+private data class SysAdminAuditUi(
+    val id: Int,
+    val event: String,
+    val actorName: String = "System",
+    val actorPhone: String? = null,
+    val actorRole: String? = null,
+    val branchName: String? = null,
+    val regionName: String? = null,
+    val auditableType: String? = null,
+    val auditableId: Int? = null,
+    val supportReason: String? = null,
+    val createdAt: String? = null,
+    val details: String? = null
+) {
+    fun eventLabel(): String = supportEventLabel(event)
+
+    fun actorLabel(): String {
+        val role = actorRole?.takeIf { it.isNotBlank() }?.let { supportRoleLabel(it) }
+        return listOfNotNull(actorName.takeIf { it.isNotBlank() }, role)
+            .joinToString(" · ")
+            .ifBlank { "System" }
+    }
+
+    fun scopeLabel(): String = listOfNotNull(
+        branchName?.takeIf { it.isNotBlank() },
+        regionName?.takeIf { it.isNotBlank() }
+    ).joinToString(" · ").ifBlank { "All support scope" }
+
+    fun targetLabel(): String {
+        val type = auditableType?.takeIf { it.isNotBlank() }?.let { supportTargetTypeLabel(it) }
+        return when {
+            type != null && auditableId != null -> "$type #$auditableId"
+            type != null -> type
+            auditableId != null -> "Record #$auditableId"
+            else -> "No target record"
+        }
+    }
+
+    fun matches(query: String, category: SupportAuditCategory): Boolean {
+        val normalized = query.trim().lowercase(Locale.ROOT)
+        val categoryMatch = category == SupportAuditCategory.All || category.matches(event)
+        if (!categoryMatch) return false
+        if (normalized.isBlank()) return true
+        return listOf(
+            event, eventLabel(), actorName, actorPhone.orEmpty(), actorRole.orEmpty(),
+            branchName.orEmpty(), regionName.orEmpty(), auditableType.orEmpty(),
+            supportReason.orEmpty(), details.orEmpty()
+        ).any { it.lowercase(Locale.ROOT).contains(normalized) }
+    }
+}
+
+private enum class SupportAuditCategory(val label: String) {
+    All("All"), Device("Device"), Pin("PIN"), User("User"), Auth("Auth");
+
+    fun matches(event: String): Boolean {
+        val normalized = event.lowercase(Locale.ROOT)
+        return when (this) {
+            All -> true
+            Device -> normalized.contains("device") || normalized.contains("remote_wipe")
+            Pin -> normalized.contains("pin") || normalized.contains("password")
+            User -> normalized.contains("user") || normalized.contains("staff")
+            Auth -> normalized.contains("auth") || normalized.contains("login") || normalized.contains("security_question")
+        }
+    }
+}
+
 private fun supportRoleLabel(role: String): String = when (role) {
     "fo" -> "Field Officer"
     "bm" -> "Branch Manager"
@@ -137,7 +242,8 @@ private data class SupportReferenceOption(
 @Composable
 fun SysAdminSupportDashboard(
     user: User,
-    onNavigateTo: (Screen) -> Unit
+    onNavigateTo: (Screen) -> Unit,
+    refreshKey: Int = 0
 ) {
     val context = LocalContext.current
     val sessionManager = remember { SessionManager(context) }
@@ -207,7 +313,7 @@ fun SysAdminSupportDashboard(
         }
     }
 
-    LaunchedEffect(Unit) { loadDashboard() }
+    LaunchedEffect(refreshKey) { loadDashboard() }
 
     Column(
         modifier = Modifier
@@ -359,6 +465,338 @@ fun SysAdminComingSoonScreen(
             modifier = Modifier.padding(top = 8.dp),
             lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
         )
+    }
+}
+
+
+@Composable
+fun SysAdminDevicesScreen(
+    refreshKey: Int = 0,
+    searchVisible: Boolean = false,
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val sessionManager = remember { SessionManager(context) }
+    val scope = rememberCoroutineScope()
+    var devices by remember { mutableStateOf<List<SysAdminDeviceUi>>(emptyList()) }
+    var page by remember { mutableStateOf(1) }
+    var canLoadMore by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var statusFilter by remember { mutableStateOf<String?>(null) }
+    var staleOnly by remember { mutableStateOf(false) }
+    var pendingAction by remember { mutableStateOf<SupportDeviceActionRequestUi?>(null) }
+
+    fun loadDevices(reset: Boolean) {
+        val auth = sessionManager.getAuthHeader()
+        if (auth == null) {
+            error = "Session expired. Please sign in again."
+            return
+        }
+        loading = true
+        error = null
+        val targetPage = if (reset) 1 else page + 1
+        scope.launch {
+            try {
+                val response = NetworkClient.api.supportDevices(
+                    authorization = auth,
+                    perPage = 20,
+                    page = targetPage,
+                    search = searchQuery.trim().ifBlank { null },
+                    status = statusFilter,
+                    platform = null,
+                    staleDays = if (staleOnly) 7 else null
+                )
+                if (response.isSuccessful) {
+                    val parsed = supportDevicesFromPayload(response.body())
+                    devices = if (reset) parsed else devices + parsed
+                    page = targetPage
+                    canLoadMore = parsed.size >= 20
+                } else {
+                    error = apiErrorMessage("Could not load devices", response)
+                }
+            } catch (e: Exception) {
+                error = "Could not load devices: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun performDeviceAction(action: SupportDeviceActionRequestUi, reason: String) {
+        val auth = sessionManager.getAuthHeader()
+        if (auth == null) {
+            error = "Session expired. Please sign in again."
+            pendingAction = null
+            return
+        }
+        loading = true
+        error = null
+        message = null
+        scope.launch {
+            try {
+                val body = SupportReasonRequest(reason)
+                val response = when (action.type) {
+                    SupportDeviceActionType.Disable -> NetworkClient.api.disableDevice(auth, action.device.id, body)
+                    SupportDeviceActionType.Reactivate -> NetworkClient.api.reactivateDevice(auth, action.device.id, body)
+                    SupportDeviceActionType.RemoteWipe -> NetworkClient.api.remoteWipeDevice(auth, action.device.id, body)
+                    SupportDeviceActionType.Remove -> NetworkClient.api.deleteDevice(auth, action.device.id, body)
+                }
+                if (response.isSuccessful) {
+                    message = when (action.type) {
+                        SupportDeviceActionType.Disable -> "Device disabled successfully."
+                        SupportDeviceActionType.Reactivate -> "Device reactivated successfully."
+                        SupportDeviceActionType.RemoteWipe -> "Remote wipe command queued."
+                        SupportDeviceActionType.Remove -> "Device removed and linked refresh tokens revoked."
+                    }
+                    loadDevices(reset = true)
+                } else {
+                    error = apiErrorMessage("Device action failed", response)
+                }
+            } catch (e: Exception) {
+                error = "Device action failed: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+                pendingAction = null
+            }
+        }
+    }
+
+    LaunchedEffect(refreshKey, searchQuery, statusFilter, staleOnly) {
+        delay(250)
+        loadDevices(reset = true)
+    }
+
+    pendingAction?.let { action ->
+        DeviceSupportReasonDialog(
+            action = action,
+            onDismiss = { pendingAction = null },
+            onSubmit = { reason -> performDeviceAction(action, reason) }
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+    ) {
+        if (searchVisible) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Search device, owner, phone") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(16.dp)
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SupportFilterChip("All", statusFilter == null && !staleOnly) {
+                statusFilter = null
+                staleOnly = false
+            }
+            SupportFilterChip("Active", statusFilter == "active") {
+                statusFilter = "active"
+                staleOnly = false
+            }
+            SupportFilterChip("Disabled", statusFilter == "disabled") {
+                statusFilter = "disabled"
+                staleOnly = false
+            }
+            SupportFilterChip("Stale 7 days", staleOnly) {
+                staleOnly = !staleOnly
+                if (staleOnly) statusFilter = null
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        message?.let {
+            SupportStatusCard(Icons.Default.CheckCircle, it, "The device list has been refreshed.", SupportTone.Success, null)
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+        error?.let {
+            SupportStatusCard(Icons.Default.ErrorOutline, it, "Check connection, permissions, or support reason.", SupportTone.Error, null)
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        if (loading && devices.isEmpty()) {
+            SupportUsersSkeleton()
+        } else if (devices.isEmpty()) {
+            SupportEmptyState(
+                icon = Icons.Default.Devices,
+                title = "No devices found",
+                subtitle = "Try another filter or wait for users to sign in and register their phones."
+            )
+        } else {
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                devices.forEach { device ->
+                    SysAdminDeviceRow(
+                        device = device,
+                        enabled = !loading,
+                        onAction = { type -> pendingAction = SupportDeviceActionRequestUi(device, type) }
+                    )
+                }
+                if (canLoadMore) {
+                    OutlinedButton(
+                        onClick = { loadDevices(reset = false) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !loading
+                    ) {
+                        Text(if (loading) "Loading..." else "Load more devices")
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun SysAdminAuditsScreen(
+    refreshKey: Int = 0,
+    searchVisible: Boolean = false,
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val sessionManager = remember { SessionManager(context) }
+    val scope = rememberCoroutineScope()
+    var audits by remember { mutableStateOf<List<SysAdminAuditUi>>(emptyList()) }
+    var page by remember { mutableStateOf(1) }
+    var canLoadMore by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var category by remember { mutableStateOf(SupportAuditCategory.All) }
+
+    fun loadAudits(reset: Boolean) {
+        val auth = sessionManager.getAuthHeader()
+        if (auth == null) {
+            error = "Session expired. Please sign in again."
+            return
+        }
+        loading = true
+        error = null
+        val targetPage = if (reset) 1 else page + 1
+        scope.launch {
+            try {
+                val response = NetworkClient.api.supportAuditEvents(
+                    authorization = auth,
+                    perPage = 25,
+                    page = targetPage
+                )
+                if (response.isSuccessful) {
+                    val parsed = supportAuditsFromPayload(response.body())
+                    audits = if (reset) parsed else audits + parsed
+                    page = targetPage
+                    canLoadMore = parsed.size >= 25
+                } else {
+                    error = apiErrorMessage("Could not load audit events", response)
+                }
+            } catch (e: Exception) {
+                error = "Could not load audit events: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(refreshKey) { loadAudits(reset = true) }
+
+    val visibleAudits = remember(audits, searchQuery, category) {
+        audits.filter { it.matches(searchQuery, category) }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+    ) {
+        if (searchVisible) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Search event, actor, reason") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear audit search")
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(16.dp)
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SupportAuditCategory.values().forEach { item ->
+                SupportFilterChip(item.label, category == item) { category = item }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        error?.let {
+            SupportStatusCard(Icons.Default.ErrorOutline, it, "Audit feed is restricted to authorized system administrators.", SupportTone.Error, null)
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        if (loading && audits.isEmpty()) {
+            SupportUsersSkeleton()
+        } else if (visibleAudits.isEmpty()) {
+            SupportEmptyState(
+                icon = Icons.Default.FactCheck,
+                title = "No audit events found",
+                subtitle = "Try another search/filter or refresh after support actions are performed."
+            )
+        } else {
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                visibleAudits.forEach { audit ->
+                    SysAdminAuditRow(audit = audit)
+                }
+                if (canLoadMore) {
+                    OutlinedButton(
+                        onClick = { loadAudits(reset = false) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !loading
+                    ) {
+                        Text(if (loading) "Loading..." else "Load more audit events")
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+            }
+        }
     }
 }
 
@@ -1306,6 +1744,258 @@ fun SysAdminCreateUserDialog(
 }
 
 @Composable
+private fun SysAdminDeviceRow(
+    device: SysAdminDeviceUi,
+    enabled: Boolean,
+    onAction: (SupportDeviceActionType) -> Unit
+) {
+    val tone = if (device.isDisabled) SupportTone.Error else SupportTone.Success
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(supportToneColor(tone).copy(alpha = 0.13f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (device.isDisabled) Icons.Default.Block else Icons.Default.Devices,
+                        contentDescription = null,
+                        tint = supportToneColor(tone),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = device.deviceName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = device.ownerLabel(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                AssistChip(
+                    onClick = {},
+                    label = { Text(device.status) },
+                    leadingIcon = { Icon(if (device.isDisabled) Icons.Default.Block else Icons.Default.CheckCircle, null, modifier = Modifier.size(14.dp)) }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = device.deviceSubtitle(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Last seen: ${supportDateLabel(device.lastSeenAt)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (device.isDisabled) {
+                    OutlinedButton(onClick = { onAction(SupportDeviceActionType.Reactivate) }, enabled = enabled) {
+                        Text("Reactivate")
+                    }
+                } else {
+                    OutlinedButton(onClick = { onAction(SupportDeviceActionType.Disable) }, enabled = enabled) {
+                        Text("Disable")
+                    }
+                }
+                OutlinedButton(onClick = { onAction(SupportDeviceActionType.RemoteWipe) }, enabled = enabled) {
+                    Icon(Icons.Default.Logout, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Remote wipe", color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(onClick = { onAction(SupportDeviceActionType.Remove) }, enabled = enabled) {
+                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SysAdminAuditRow(audit: SysAdminAuditUi) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(supportAuditToneColor(audit.event).copy(alpha = 0.13f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FactCheck,
+                        contentDescription = null,
+                        tint = supportAuditToneColor(audit.event),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = audit.eventLabel(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = audit.actorLabel(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.66f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = supportDateLabel(audit.createdAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = audit.targetLabel(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = audit.scopeLabel(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.54f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            audit.supportReason?.takeIf { it.isNotBlank() }?.let { reason ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+                ) {
+                    Text(
+                        text = reason,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            audit.details?.takeIf { it.isNotBlank() }?.let { details ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = details,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.50f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun DeviceSupportReasonDialog(
+    action: SupportDeviceActionRequestUi,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit
+) {
+    var reason by remember { mutableStateOf("") }
+    var validation by remember { mutableStateOf<String?>(null) }
+    val actionLabel = when (action.type) {
+        SupportDeviceActionType.Disable -> "Disable device"
+        SupportDeviceActionType.Reactivate -> "Reactivate device"
+        SupportDeviceActionType.RemoteWipe -> "Queue remote wipe"
+        SupportDeviceActionType.Remove -> "Remove device"
+    }
+    val helpText = when (action.type) {
+        SupportDeviceActionType.Disable -> "The selected phone will be blocked from login and token refresh."
+        SupportDeviceActionType.Reactivate -> "The selected phone will be allowed to sign in again after verification."
+        SupportDeviceActionType.RemoteWipe -> "The server will queue a command for the app to clear local data and log out."
+        SupportDeviceActionType.Remove -> "The device record will be deleted and linked refresh tokens revoked."
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(actionLabel) },
+        text = {
+            Column {
+                Text(action.device.deviceName, fontWeight = FontWeight.Bold)
+                Text(action.device.ownerLabel(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(helpText, style = MaterialTheme.typography.bodySmall)
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Support reason") },
+                    minLines = 3,
+                    shape = RoundedCornerShape(16.dp)
+                )
+                validation?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                validation = if (reason.trim().length < 10) "Support reason must be at least 10 characters." else null
+                if (validation == null) onSubmit(reason.trim())
+            }) {
+                Text(actionLabel, color = if (action.type == SupportDeviceActionType.Reactivate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+
+@Composable
 private fun SupportReferenceDropdown(
     label: String,
     selected: SupportReferenceOption?,
@@ -1561,6 +2251,104 @@ private fun supportReferenceOptionsFromPayload(payload: JsonElement?): List<Supp
         SupportReferenceOption(id = id, name = name, subtitle = subtitle)
     }
 }
+
+private fun supportDevicesFromPayload(payload: JsonElement?): List<SysAdminDeviceUi> {
+    return dataItems(payload).mapNotNull { item ->
+        val id = firstIntValue(item, "id", "user_device_id") ?: return@mapNotNull null
+        val user = item.asObjectOrNull()?.get("user")
+        SysAdminDeviceUi(
+            id = id,
+            userId = firstIntValue(item, "user_id") ?: firstIntValue(user, "id"),
+            userName = nestedString(item, "user", "name") ?: firstStringValue(item, "user_name", "owner_name") ?: "Unknown user",
+            userPhone = nestedString(item, "user", "phone") ?: firstStringValue(item, "user_phone", "phone"),
+            userRole = nestedString(item, "user", "role") ?: firstStringValue(item, "user_role", "role"),
+            deviceId = firstStringValue(item, "device_id", "uuid") ?: "",
+            deviceName = firstStringValue(item, "device_name", "name") ?: "Device #$id",
+            platform = firstStringValue(item, "platform") ?: "android",
+            appVersion = firstStringValue(item, "app_version"),
+            osVersion = firstStringValue(item, "os_version"),
+            status = firstStringValue(item, "status", "device_status") ?: "active",
+            lastSeenAt = firstStringValue(item, "last_seen_at", "lastSeenAt", "updated_at")
+        )
+    }
+}
+
+private fun supportAuditsFromPayload(payload: JsonElement?): List<SysAdminAuditUi> {
+    return dataItems(payload).mapNotNull { item ->
+        val id = firstIntValue(item, "id", "audit_log_id") ?: return@mapNotNull null
+        val actor = item.asObjectOrNull()?.get("actor")
+        val branch = item.asObjectOrNull()?.get("branch")
+        val region = item.asObjectOrNull()?.get("region")
+        val event = firstStringValue(item, "event", "action", "activity") ?: "audit.event"
+        SysAdminAuditUi(
+            id = id,
+            event = event,
+            actorName = nestedString(item, "actor", "name") ?: firstStringValue(item, "actor_name", "actor") ?: "System",
+            actorPhone = nestedString(item, "actor", "phone") ?: firstStringValue(item, "actor_phone"),
+            actorRole = nestedString(item, "actor", "role") ?: firstStringValue(actor, "role") ?: firstStringValue(item, "actor_role"),
+            branchName = nestedString(item, "branch", "name") ?: firstStringValue(branch, "name") ?: firstStringValue(item, "branch_name"),
+            regionName = nestedString(item, "region", "name") ?: firstStringValue(region, "name") ?: firstStringValue(item, "region_name"),
+            auditableType = firstStringValue(item, "auditable_type", "subject_type", "target_type"),
+            auditableId = firstIntValue(item, "auditable_id", "subject_id", "target_id"),
+            supportReason = firstStringValue(item, "support_reason", "reason", "supportReason"),
+            createdAt = firstStringValue(item, "created_at", "createdAt", "timestamp", "issued_at"),
+            details = supportAuditDetails(item)
+        )
+    }
+}
+
+private fun supportAuditDetails(item: JsonElement): String? {
+    val ip = firstStringValue(item, "ip", "ip_address", "request_ip")?.let { "IP $it" }
+    val userAgent = firstStringValue(item, "user_agent")?.take(72)
+    val status = firstStringValue(item, "status", "result")?.let { "Status $it" }
+    val phone = firstStringValue(item, "phone", "user_phone")?.let { "Phone $it" }
+    return listOfNotNull(ip, status, phone, userAgent)
+        .distinct()
+        .joinToString(" · ")
+        .takeIf { it.isNotBlank() }
+}
+
+private fun supportEventLabel(event: String): String {
+    return event
+        .replace('.', ' ')
+        .replace('_', ' ')
+        .split(' ')
+        .filter { it.isNotBlank() }
+        .joinToString(" ") { word ->
+            when (word.lowercase(Locale.ROOT)) {
+                "pin" -> "PIN"
+                "auth" -> "Auth"
+                "sys" -> "Sys"
+                else -> word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+            }
+        }
+        .ifBlank { "Audit Event" }
+}
+
+private fun supportTargetTypeLabel(value: String): String {
+    return value
+        .substringAfterLast("\\")
+        .substringAfterLast(".")
+        .replace('_', ' ')
+        .ifBlank { "Record" }
+}
+
+@Composable
+private fun supportAuditToneColor(event: String): Color {
+    val normalized = event.lowercase(Locale.ROOT)
+    return when {
+        normalized.contains("reject") || normalized.contains("disable") || normalized.contains("remove") -> supportToneColor(SupportTone.Error)
+        normalized.contains("reset") || normalized.contains("remote_wipe") || normalized.contains("force") -> supportToneColor(SupportTone.Warning)
+        normalized.contains("create") || normalized.contains("approve") || normalized.contains("reactivate") -> supportToneColor(SupportTone.Success)
+        else -> supportToneColor(SupportTone.Primary)
+    }
+}
+
+private fun supportDateLabel(value: String?): String {
+    if (value.isNullOrBlank()) return "Never"
+    return value.replace("T", " ").replace("Z", "").take(19)
+}
+
 
 private fun supportUsersFromPayload(payload: JsonElement?): List<SysAdminUserUi> {
     return dataItems(payload).mapNotNull { it.toSysAdminUserUiOrNull() }

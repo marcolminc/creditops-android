@@ -23,36 +23,410 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import kotlinx.coroutines.launch
+
+private data class ForgotPinQuestionUi(
+    val id: Int,
+    val question: String,
+    val answer: String = ""
+)
+
+private enum class ForgotPinStep { Phone, Questions, NewPin, Support, Success }
 
 @Composable
 fun ResetPasswordScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val sessionManager = remember { SessionManager(context) }
+    val scope = rememberCoroutineScope()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
     var phoneNumber by remember { mutableStateOf("") }
-    var step by remember { mutableStateOf(1) }
+    var questions by remember { mutableStateOf<List<ForgotPinQuestionUi>>(emptyList()) }
+    var requestId by remember { mutableStateOf<Int?>(null) }
+    var resetToken by remember { mutableStateOf<String?>(null) }
+    var newPin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+    var step by remember { mutableStateOf(ForgotPinStep.Phone) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun phoneValidation(): String? {
+        val clean = phoneNumber.filter(Char::isDigit)
+        return when {
+            clean.length < 10 -> "Enter the registered phone number."
+            !clean.startsWith("0") -> "Use local phone format starting with 0."
+            else -> null
+        }
+    }
+
+    fun startRecovery() {
+        val validation = phoneValidation()
+        if (validation != null) {
+            error = validation
+            return
+        }
+
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        loading = true
+        error = null
+        message = null
+
+        scope.launch {
+            try {
+                val response = NetworkClient.api.startForgotPin(
+                    ForgotPinStartRequest(
+                        phone = phoneNumber.filter(Char::isDigit),
+                        deviceId = sessionManager.getOrCreateDeviceId(context),
+                        deviceName = sessionManager.getDeviceName(),
+                        platform = sessionManager.getDevicePlatform()
+                    )
+                )
+
+                val body = response.body()
+                if (response.isSuccessful && body != null) {
+                    val data = body.dataObject() ?: body.objectOrNull()
+                    val parsedQuestions = data?.questionsFromBody().orEmpty()
+                    val status = data?.stringOf("status", "state") ?: body.objectOrNull()?.stringOf("status")
+
+                    requestId = data?.intOf("request_id", "id")
+                    message = data?.stringOf("message") ?: body.objectOrNull()?.stringOf("message")
+
+                    if (parsedQuestions.isNotEmpty() && requestId != null) {
+                        questions = parsedQuestions
+                        step = ForgotPinStep.Questions
+                    } else {
+                        step = ForgotPinStep.Support
+                        message = message ?: when (status) {
+                            "support_open", "support_required", "missing_device", "unknown_device", "disabled_device" ->
+                                "A support ticket has been opened. A system administrator will verify and reset your PIN."
+                            else -> "Your request has been sent to support for verification."
+                        }
+                    }
+                } else {
+                    error = response.errorBody()?.string()?.takeIf { it.isNotBlank() }
+                        ?: "Could not start PIN recovery. Please try again."
+                }
+            } catch (e: Exception) {
+                error = "Could not start PIN recovery: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun verifyAnswers() {
+        val id = requestId
+        if (id == null) {
+            error = "Recovery request was not created. Start again."
+            return
+        }
+        if (questions.any { it.answer.trim().isBlank() }) {
+            error = "Answer all security questions."
+            return
+        }
+
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        loading = true
+        error = null
+        message = null
+
+        scope.launch {
+            try {
+                val response = NetworkClient.api.verifyForgotPin(
+                    ForgotPinVerifyRequest(
+                        requestId = id,
+                        answers = questions.map { ForgotPinAnswerRequest(questionId = it.id, answer = it.answer.trim()) }
+                    )
+                )
+
+                val body = response.body()
+                if (response.isSuccessful && body != null) {
+                    val data = body.dataObject() ?: body.objectOrNull()
+                    val token = data?.stringOf("pin_reset_token", "reset_token", "token")
+                        ?: body.objectOrNull()?.stringOf("pin_reset_token", "reset_token", "token")
+
+                    if (!token.isNullOrBlank()) {
+                        resetToken = token
+                        step = ForgotPinStep.NewPin
+                    } else {
+                        step = ForgotPinStep.Support
+                        message = data?.stringOf("message")
+                            ?: "Verification could not continue. Support has been notified."
+                    }
+                } else {
+                    val raw = response.errorBody()?.string()
+                    error = raw?.takeIf { it.isNotBlank() } ?: "Security answers were not accepted."
+                    if (raw?.contains("support", ignoreCase = true) == true) {
+                        step = ForgotPinStep.Support
+                    }
+                }
+            } catch (e: Exception) {
+                error = "Could not verify answers: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun resetPin() {
+        val token = resetToken
+        when {
+            token.isNullOrBlank() -> { error = "Verification token is missing. Start again."; return }
+            newPin.length != 6 || newPin.any { !it.isDigit() } -> { error = "New PIN must be exactly 6 digits."; return }
+            confirmPin != newPin -> { error = "Confirm PIN must match the new PIN."; return }
+        }
+
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        loading = true
+        error = null
+        message = null
+
+        scope.launch {
+            try {
+                val response = NetworkClient.api.resetForgotPin(
+                    ForgotPinResetRequest(
+                        pinResetToken = token,
+                        newPin = newPin,
+                        newPinConfirmation = confirmPin
+                    )
+                )
+
+                if (response.isSuccessful) {
+                    sessionManager.clearSessionOnly()
+                    step = ForgotPinStep.Success
+                    message = "PIN reset successfully. Sign in with your new PIN."
+                } else {
+                    error = response.errorBody()?.string()?.takeIf { it.isNotBlank() }
+                        ?: "Could not reset PIN. Please try again."
+                }
+            } catch (e: Exception) {
+                error = "Could not reset PIN: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(24.dp)
+            .imePadding()
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(Icons.Default.LockReset, null, modifier = Modifier.size(80.dp), tint = MaterialTheme.colorScheme.primary)
-        Spacer(modifier = Modifier.height(32.dp))
-        Text("Access Recovery", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        Icon(Icons.Default.LockReset, null, modifier = Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(modifier = Modifier.height(24.dp))
+        Text(
+            text = "Access Recovery",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = when (step) {
+                ForgotPinStep.Phone -> "Use your registered phone. The app will silently attach this device for verification."
+                ForgotPinStep.Questions -> "Answer the security questions linked to your known device."
+                ForgotPinStep.NewPin -> "Create a new private 6-digit PIN."
+                ForgotPinStep.Support -> "Your request needs system administrator support."
+                ForgotPinStep.Success -> "PIN reset completed."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+            modifier = Modifier.padding(top = 8.dp),
+        )
+
         Spacer(modifier = Modifier.height(24.dp))
 
-        if (step == 1) {
-            ModernInput(phoneNumber, { phoneNumber = it }, "0712 345 678", "PHONE NUMBER", keyboardType = KeyboardType.Phone)
-        } else if (step == 2) {
-            ModernInput("", { }, "••••••", "OTP CODE", keyboardType = KeyboardType.Number)
-        } else {
-            ModernInput("", { }, "••••", "NEW PIN", isPassword = true, keyboardType = KeyboardType.NumberPassword)
-            Spacer(modifier = Modifier.height(20.dp))
-            ModernInput("", { }, "••••", "CONFIRM PIN", isPassword = true, keyboardType = KeyboardType.NumberPassword)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                when (step) {
+                    ForgotPinStep.Phone -> {
+                        ModernInput(
+                            value = phoneNumber,
+                            onValueChange = { phoneNumber = it.filter(Char::isDigit).take(10) },
+                            placeholder = "0712 345 678",
+                            label = "PHONE NUMBER",
+                            keyboardType = KeyboardType.Phone,
+                            imeAction = ImeAction.Done,
+                            onDone = { startRecovery() }
+                        )
+                        ModernButton(
+                            text = "Start recovery",
+                            onClick = { startRecovery() },
+                            modifier = Modifier.fillMaxWidth(),
+                            isLoading = loading
+                        )
+                    }
+
+                    ForgotPinStep.Questions -> {
+                        questions.forEachIndexed { index, item ->
+                            Text(
+                                text = "Question ${index + 1}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = item.question,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            ModernInput(
+                                value = item.answer,
+                                onValueChange = { value ->
+                                    questions = questions.toMutableList().also { list ->
+                                        list[index] = item.copy(answer = value)
+                                    }
+                                },
+                                placeholder = "Your answer",
+                                label = "ANSWER",
+                                keyboardType = KeyboardType.Text,
+                                imeAction = if (index == questions.lastIndex) ImeAction.Done else ImeAction.Next,
+                                onDone = { if (index == questions.lastIndex) verifyAnswers() }
+                            )
+                        }
+                        ModernButton(
+                            text = "Verify answers",
+                            onClick = { verifyAnswers() },
+                            modifier = Modifier.fillMaxWidth(),
+                            isLoading = loading
+                        )
+                    }
+
+                    ForgotPinStep.NewPin -> {
+                        ModernInput(
+                            value = newPin,
+                            onValueChange = { newPin = it.filter(Char::isDigit).take(6) },
+                            placeholder = "New 6-digit PIN",
+                            label = "NEW PIN",
+                            isPassword = true,
+                            keyboardType = KeyboardType.NumberPassword,
+                            imeAction = ImeAction.Next
+                        )
+                        ModernInput(
+                            value = confirmPin,
+                            onValueChange = { confirmPin = it.filter(Char::isDigit).take(6) },
+                            placeholder = "Confirm new PIN",
+                            label = "CONFIRM PIN",
+                            isPassword = true,
+                            keyboardType = KeyboardType.NumberPassword,
+                            imeAction = ImeAction.Done,
+                            onDone = { resetPin() }
+                        )
+                        ModernButton(
+                            text = "Reset PIN",
+                            onClick = { resetPin() },
+                            modifier = Modifier.fillMaxWidth(),
+                            isLoading = loading
+                        )
+                    }
+
+                    ForgotPinStep.Support -> {
+                        Icon(Icons.Default.SupportAgent, null, modifier = Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = message ?: "A support ticket has been opened. A system administrator will verify and reset your PIN.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        ModernButton(
+                            text = "Back to sign in",
+                            onClick = onBack,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    ForgotPinStep.Success -> {
+                        Icon(Icons.Default.CheckCircle, null, modifier = Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = message ?: "PIN reset successfully. Sign in with your new PIN.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        ModernButton(
+                            text = "Sign in",
+                            onClick = onBack,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                error?.let {
+                    Text(
+                        text = it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(40.dp))
-        ModernButton(if (step < 3) "Continue" else "Reset PIN", { if (step < 3) step++ else onBack() }, Modifier.fillMaxWidth())
+        Spacer(modifier = Modifier.height(16.dp))
+        TextButton(onClick = onBack, enabled = !loading) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Back")
+        }
+    }
+}
+
+private fun JsonElement.objectOrNull(): JsonObject? = runCatching {
+    takeIf { it.isJsonObject }?.asJsonObject
+}.getOrNull()
+
+private fun JsonElement.dataObject(): JsonObject? = objectOrNull()
+    ?.get("data")
+    ?.takeIf { it.isJsonObject }
+    ?.asJsonObject
+
+private fun JsonObject.stringOf(vararg names: String): String? {
+    for (name in names) {
+        val value = get(name)
+        if (value != null && !value.isJsonNull) {
+            return runCatching { value.asString }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
+    }
+    return null
+}
+
+private fun JsonObject.intOf(vararg names: String): Int? {
+    for (name in names) {
+        val value = get(name)
+        if (value != null && !value.isJsonNull) {
+            runCatching { value.asInt }.getOrNull()?.let { return it }
+        }
+    }
+    return null
+}
+
+private fun JsonObject.questionsFromBody(): List<ForgotPinQuestionUi> {
+    val array = get("questions")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+    return array.mapNotNull { item ->
+        val obj = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+        val id = obj.intOf("id", "question_id") ?: return@mapNotNull null
+        val question = obj.stringOf("question_text", "question", "label") ?: "Security question"
+        ForgotPinQuestionUi(id = id, question = question)
     }
 }
 

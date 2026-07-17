@@ -29,7 +29,8 @@ fun FieldOfficerDashboard(
     onToggleTheme: () -> Unit,
     onNavigateTo: (Screen) -> Unit = {},
     isInitiallyLoaded: Boolean = false,
-    onLoaded: () -> Unit = {}
+    onLoaded: () -> Unit = {},
+    externalRefreshKey: Int = 0
 ) {
     var isLoading by remember { mutableStateOf(!isInitiallyLoaded) }
     var dashboard by remember { mutableStateOf<DashboardSnapshot?>(null) }
@@ -38,7 +39,7 @@ fun FieldOfficerDashboard(
     val context = LocalContext.current
     val sessionManager = remember { SessionManager(context) }
 
-    LaunchedEffect(refreshKey) {
+    LaunchedEffect(refreshKey, externalRefreshKey) {
         isLoading = true
         errorMessage = null
 

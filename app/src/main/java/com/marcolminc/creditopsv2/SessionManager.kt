@@ -26,7 +26,36 @@ class SessionManager(context: Context) {
 
     fun getAuthHeader(): String? = getToken()?.let { "Bearer $it" }
 
+    fun getOrCreateDeviceId(context: Context): String {
+        prefs.getString("device_id", null)?.let { return it }
+        val resolved = DeviceIdentity.resolveDeviceId(context)
+        prefs.edit().putString("device_id", resolved).apply()
+        return resolved
+    }
+
+    fun getDeviceName(): String = prefs.getString("device_name", null)
+        ?: DeviceIdentity.resolveDeviceName().also { prefs.edit().putString("device_name", it).apply() }
+
+    fun getDevicePlatform(): String = "android"
+
+    fun getAppVersion(context: Context): String? = DeviceIdentity.resolveAppVersion(context)
+
+    fun getOsVersion(): String = DeviceIdentity.resolveOsVersion()
+
+    fun clearSessionOnly() {
+        prefs.edit()
+            .remove("auth_token")
+            .remove("user_data")
+            .apply()
+    }
+
     fun clear() {
+        val deviceId = prefs.getString("device_id", null)
+        val deviceName = prefs.getString("device_name", null)
         prefs.edit().clear().apply()
+        prefs.edit()
+            .putString("device_id", deviceId)
+            .putString("device_name", deviceName)
+            .apply()
     }
 }

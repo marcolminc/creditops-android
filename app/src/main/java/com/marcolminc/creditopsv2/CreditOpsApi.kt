@@ -5,8 +5,10 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.HTTP
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -22,6 +24,27 @@ interface CreditOpsApi {
     suspend fun changeOwnPin(
         @Header("Authorization") authorization: String,
         @Body request: ChangePinRequest
+    ): Response<JsonElement>
+
+    @POST("auth/security-questions/setup")
+    suspend fun setupSecurityQuestions(
+        @Header("Authorization") authorization: String,
+        @Body request: SecurityQuestionsSetupRequest
+    ): Response<JsonElement>
+
+    @POST("auth/forgot-pin/start")
+    suspend fun startForgotPin(
+        @Body request: ForgotPinStartRequest
+    ): Response<JsonElement>
+
+    @POST("auth/forgot-pin/verify")
+    suspend fun verifyForgotPin(
+        @Body request: ForgotPinVerifyRequest
+    ): Response<JsonElement>
+
+    @POST("auth/forgot-pin/reset")
+    suspend fun resetForgotPin(
+        @Body request: ForgotPinResetRequest
     ): Response<JsonElement>
 
     @GET("customers")
@@ -236,14 +259,96 @@ interface CreditOpsApi {
         @Header("Authorization") authorization: String,
         @Query("per_page") perPage: Int = 15,
         @Query("page") page: Int = 1,
-        @Query("search") search: String? = null
+        @Query("search") search: String? = null,
+        @Query("status") status: String? = null,
+        @Query("platform") platform: String? = null,
+        @Query("user_id") userId: Int? = null,
+        @Query("stale_days") staleDays: Int? = null
+    ): Response<JsonElement>
+
+    @POST("devices/register")
+    suspend fun registerDevice(
+        @Header("Authorization") authorization: String,
+        @Body request: RegisterDeviceRequest
+    ): Response<JsonElement>
+
+    @POST("devices/{userDevice}/disable")
+    suspend fun disableDevice(
+        @Header("Authorization") authorization: String,
+        @Path("userDevice") userDeviceId: Int,
+        @Body request: SupportReasonRequest
+    ): Response<JsonElement>
+
+    @POST("devices/{userDevice}/reactivate")
+    suspend fun reactivateDevice(
+        @Header("Authorization") authorization: String,
+        @Path("userDevice") userDeviceId: Int,
+        @Body request: SupportReasonRequest
+    ): Response<JsonElement>
+
+    @POST("devices/{userDevice}/remote-wipe")
+    suspend fun remoteWipeDevice(
+        @Header("Authorization") authorization: String,
+        @Path("userDevice") userDeviceId: Int,
+        @Body request: SupportReasonRequest
+    ): Response<JsonElement>
+
+    @HTTP(method = "DELETE", path = "devices/{userDevice}", hasBody = true)
+    suspend fun deleteDevice(
+        @Header("Authorization") authorization: String,
+        @Path("userDevice") userDeviceId: Int,
+        @Body request: SupportReasonRequest
+    ): Response<JsonElement>
+
+    @GET("devices/commands/pending")
+    suspend fun pendingDeviceCommands(
+        @Header("Authorization") authorization: String,
+        @Query("device_id") deviceId: String
+    ): Response<JsonElement>
+
+    @POST("devices/commands/{deviceCommand}/acknowledge")
+    suspend fun acknowledgeDeviceCommand(
+        @Header("Authorization") authorization: String,
+        @Path("deviceCommand") deviceCommandId: Int,
+        @Body request: DeviceCommandAckRequest
     ): Response<JsonElement>
 
     @GET("system/support/audit-events")
     suspend fun supportAuditEvents(
         @Header("Authorization") authorization: String,
         @Query("per_page") perPage: Int = 10,
-        @Query("page") page: Int = 1
+        @Query("page") page: Int = 1,
+        @Query("event") event: String? = null,
+        @Query("actor_user_id") actorUserId: Int? = null,
+        @Query("branch_id") branchId: Int? = null,
+        @Query("region_id") regionId: Int? = null,
+        @Query("auditable_type") auditableType: String? = null,
+        @Query("from_date") fromDate: String? = null,
+        @Query("to_date") toDate: String? = null
+    ): Response<JsonElement>
+
+    @GET("system/support/pin-reset-tickets")
+    suspend fun pinResetTickets(
+        @Header("Authorization") authorization: String,
+        @Query("per_page") perPage: Int = 15,
+        @Query("page") page: Int = 1,
+        @Query("status") status: String? = null,
+        @Query("device_match_status") deviceMatchStatus: String? = null,
+        @Query("search") search: String? = null
+    ): Response<JsonElement>
+
+    @POST("system/support/pin-reset-tickets/{pinResetRequest}/resolve-reset-pin")
+    suspend fun resolvePinResetTicket(
+        @Header("Authorization") authorization: String,
+        @Path("pinResetRequest") pinResetRequestId: Int,
+        @Body request: ResolvePinResetTicketRequest
+    ): Response<JsonElement>
+
+    @POST("system/support/pin-reset-tickets/{pinResetRequest}/reject")
+    suspend fun rejectPinResetTicket(
+        @Header("Authorization") authorization: String,
+        @Path("pinResetRequest") pinResetRequestId: Int,
+        @Body request: SupportReasonRequest
     ): Response<JsonElement>
 
     @GET("customers/{customer}/profile-completeness")

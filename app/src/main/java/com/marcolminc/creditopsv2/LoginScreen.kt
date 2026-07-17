@@ -53,12 +53,32 @@ fun LoginScreen(
             
             scope.launch {
                 try {
+                    val deviceId = sessionManager.getOrCreateDeviceId(context)
+                    val deviceName = sessionManager.getDeviceName()
                     val response = NetworkClient.api.login(
-                        LoginRequest(phone = phoneNumber, pin = pin)
+                        LoginRequest(
+                            phone = phoneNumber,
+                            pin = pin,
+                            deviceId = deviceId,
+                            deviceName = deviceName,
+                            platform = sessionManager.getDevicePlatform()
+                        )
                     )
                     if (response.isSuccessful && response.body() != null) {
                         val auth = response.body()!!
                         sessionManager.saveAuth(auth)
+                        runCatching {
+                            NetworkClient.api.registerDevice(
+                                authorization = "Bearer ${auth.accessToken}",
+                                request = RegisterDeviceRequest(
+                                    deviceId = deviceId,
+                                    deviceName = deviceName,
+                                    platform = sessionManager.getDevicePlatform(),
+                                    appVersion = sessionManager.getAppVersion(context),
+                                    osVersion = sessionManager.getOsVersion()
+                                )
+                            )
+                        }
                         onLoginSuccess(auth)
                     } else {
                         errorMessage = "Invalid credentials. Please verify your details."
