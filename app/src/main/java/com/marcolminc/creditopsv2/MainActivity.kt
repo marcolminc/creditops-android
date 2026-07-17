@@ -1,7 +1,8 @@
-﻿package com.marcolminc.creditopsv2
+package com.marcolminc.creditopsv2
 
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -13,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +54,7 @@ class MainActivity : ComponentActivity() {
             var customersRefreshKey by remember { mutableIntStateOf(0) }
             var globalNetworkRetryKey by remember { mutableIntStateOf(0) }
             var showConnectionLostOverlay by remember { mutableStateOf(false) }
+            val context = LocalContext.current
             var connectionRetryInProgress by remember { mutableStateOf(false) }
             val connectionRetryScope = rememberCoroutineScope()
 
@@ -129,6 +132,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(loggedInUser?.id) {
+                if (loggedInUser == null) return@LaunchedEffect
+
+                while (loggedInUser != null) {
+                    val wiped = DeviceCommandHandler.checkPendingCommands(context)
+                    if (wiped) {
+                        loggedInUser = null
+                        currentScreen = Screen.Login
+                        showConnectionLostOverlay = false
+                        Toast.makeText(
+                            context,
+                            "This device was remotely wiped. Sign in again to continue.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@LaunchedEffect
+                    }
+                    delay(60_000)
+                }
+            }
             val logoutAction = {
                 loggedInUser = null
                 currentScreen = Screen.Login

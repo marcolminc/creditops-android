@@ -5,7 +5,8 @@ import android.content.SharedPreferences
 import com.google.gson.Gson
 
 class SessionManager(context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("creditops_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences = appContext.getSharedPreferences("creditops_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
 
     fun saveAuth(response: AuthResponse) {
@@ -53,6 +54,20 @@ class SessionManager(context: Context) {
         val deviceId = prefs.getString("device_id", null)
         val deviceName = prefs.getString("device_name", null)
         prefs.edit().clear().apply()
+        prefs.edit()
+            .putString("device_id", deviceId)
+            .putString("device_name", deviceName)
+            .apply()
+    }
+
+    fun clearForRemoteWipe() {
+        val deviceId = prefs.getString("device_id", null)
+        val deviceName = prefs.getString("device_name", null)
+        prefs.edit().clear().apply()
+        appContext.getSharedPreferences("creditops_onboarding_drafts", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
         prefs.edit()
             .putString("device_id", deviceId)
             .putString("device_name", deviceName)
