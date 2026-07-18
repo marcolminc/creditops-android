@@ -3,6 +3,7 @@ package com.marcolminc.creditopsv2
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -66,6 +68,7 @@ private data class SupportOverviewState(
 )
 
 private data class SupportTicketUi(
+    val id: Int? = null,
     val title: String,
     val subtitle: String,
     val type: SupportTicketType
@@ -249,6 +252,11 @@ fun SysAdminSupportDashboard(
     val sessionManager = remember { SessionManager(context) }
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(SupportOverviewState()) }
+    val scrollState = rememberScrollState()
+    var pullDistance by remember { mutableStateOf(0f) }
+    var selectedTicket by remember { mutableStateOf<SupportTicketUi?>(null) }
+    var ticketActionLoading by remember { mutableStateOf(false) }
+    var ticketActionMessage by remember { mutableStateOf<String?>(null) }
 
     fun loadDashboard() {
         val auth = sessionManager.getAuthHeader()
@@ -266,18 +274,18 @@ fun SysAdminSupportDashboard(
                 val overviewResponse = NetworkClient.api.supportOverview(auth)
                 val usersResponse = NetworkClient.api.supportUsers(auth, perPage = 15, page = 1)
                 val devicesResponse = NetworkClient.api.supportDevices(auth, perPage = 15, page = 1)
-                val auditResponse = NetworkClient.api.supportAuditEvents(auth, perPage = 10, page = 1)
+                val ticketsResponse = NetworkClient.api.pinResetTickets(auth, perPage = 10, page = 1, status = "support_open")
 
                 val overviewJson = if (overviewResponse.isSuccessful) overviewResponse.body() else null
                 val usersJson = if (usersResponse.isSuccessful) usersResponse.body() else null
                 val devicesJson = if (devicesResponse.isSuccessful) devicesResponse.body() else null
-                val auditJson = if (auditResponse.isSuccessful) auditResponse.body() else null
+                val ticketsJson = if (ticketsResponse.isSuccessful) ticketsResponse.body() else null
 
                 val errorText = listOf(
                     overviewResponse.takeUnless { it.isSuccessful }?.let { "overview ${it.code()}" },
                     usersResponse.takeUnless { it.isSuccessful }?.let { "users ${it.code()}" },
                     devicesResponse.takeUnless { it.isSuccessful }?.let { "devices ${it.code()}" },
-                    auditResponse.takeUnless { it.isSuccessful }?.let { "audits ${it.code()}" }
+                    ticketsResponse.takeUnless { it.isSuccessful }?.let { "tickets ${it.code()}" }
                 ).filterNotNull().joinToString()
 
                 state = SupportOverviewState(
@@ -295,13 +303,10 @@ fun SysAdminSupportDashboard(
                         overviewJson,
                         "disabled_devices", "devices_disabled", "disabled_device_count", "disabledDevices"
                     ) ?: countItemsWithStatus(devicesJson, "disabled"),
-                    pendingPinResets = firstIntValue(
-                        overviewJson,
-                        "pending_pin_resets", "must_change_pin_count", "pendingPinResets", "pin_resets_pending"
-                    ) ?: countUsersMustChangePin(usersJson),
+                    pendingPinResets = totalFromPaginatedPayload(ticketsJson) ?: supportTicketsFromPinResetPayload(ticketsJson).size,
                     healthLabel = resolveHealthLabel(overviewJson),
                     healthDetail = resolveHealthDetail(overviewJson),
-                    tickets = supportTicketsFromAudit(auditJson).take(4),
+                    tickets = supportTicketsFromPinResetPayload(ticketsJson).take(4),
                     checkedAt = formattedCheckedAt()
                 )
             } catch (e: Exception) {
@@ -319,29 +324,45 @@ fun SysAdminSupportDashboard(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 12.dp)
-            .verticalScroll(rememberScrollState())
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                RoleChip("System Admin · Support")
-                Text(
-                    text = "Welcome, ${user.name}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Technical support portal only",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+            .pointerInput(state.loading) {
+                detectVerticalDragGestures(
+                    onDragCancel = { pullDistance = 0f },
+                    onDragEnd = {
+                        if (pullDistance > 120f && !state.loading) {
+                            loadDashboard()
+                        }
+                        pullDistance = 0f
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (scrollState.value == 0 && dragAmount > 0f) {
+                            pullDistance += dragAmount
+                            change.consume()
+                        }
+                    }
                 )
             }
-            FilledTonalIconButton(onClick = { loadDashboard() }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh support console")
+            .verticalScroll(scrollState)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Welcome, ${user.name}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "Pull down from the top to refresh pending support work.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+            )
+            if (pullDistance > 0f && scrollState.value == 0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (pullDistance > 120f) "Release to refresh" else "Pull down to refresh",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 
@@ -361,15 +382,17 @@ fun SysAdminSupportDashboard(
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
-            SupportStatusCard(
-                icon = Icons.Default.CheckCircle,
-                title = state.healthLabel,
-                subtitle = state.healthDetail,
-                tone = SupportTone.Success,
-                trailing = state.checkedAt
-            )
+            ticketActionMessage?.let { message ->
+                SupportStatusCard(
+                    icon = Icons.Default.CheckCircle,
+                    title = message,
+                    subtitle = "The pending ticket list has been refreshed.",
+                    tone = SupportTone.Success,
+                    trailing = null
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
 
-            Spacer(modifier = Modifier.height(10.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 SupportMetricCard(
@@ -388,50 +411,105 @@ fun SysAdminSupportDashboard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                SupportMetricCard(
-                    title = "Disabled devices",
-                    value = state.disabledDevices,
-                    icon = Icons.Default.Block,
-                    modifier = Modifier.weight(1f),
-                    tone = SupportTone.Error
-                )
-                SupportMetricCard(
-                    title = "Pending PIN resets",
-                    value = state.pendingPinResets,
-                    icon = Icons.Default.LockReset,
-                    modifier = Modifier.weight(1f),
-                    tone = SupportTone.Warning
-                )
-            }
+            SupportMetricCard(
+                title = "Pending tickets",
+                value = state.pendingPinResets,
+                icon = Icons.Default.LockReset,
+                modifier = Modifier.fillMaxWidth(),
+                tone = SupportTone.Warning
+            )
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Recent support tickets",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                TextButton(onClick = { onNavigateTo(Screen.SysAdminAudits) }) {
-                    Text("View all", fontWeight = FontWeight.Bold)
-                }
-            }
+            Text(
+                text = "Pending tickets",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             if (state.tickets.isEmpty()) {
                 SupportEmptyTickets()
             } else {
                 state.tickets.forEach { ticket ->
-                    SupportTicketRow(ticket = ticket, onClick = { onNavigateTo(Screen.SysAdminAudits) })
+                    SupportTicketRow(ticket = ticket, onClick = { selectedTicket = ticket })
                     Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }
+    }
+
+    selectedTicket?.let { ticket ->
+        PinResetTicketWorkDialog(
+            ticket = ticket,
+            loading = ticketActionLoading,
+            onDismiss = { if (!ticketActionLoading) selectedTicket = null },
+            onResolve = { temporaryPin, reason ->
+                val ticketId = ticket.id
+                val auth = sessionManager.getAuthHeader()
+                when {
+                    ticketId == null -> state = state.copy(error = "Ticket id is missing. Refresh support console and try again.")
+                    auth == null -> state = state.copy(error = "Session expired. Please sign in again.")
+                    else -> scope.launch {
+                        ticketActionLoading = true
+                        try {
+                            val response = NetworkClient.api.resolvePinResetTicket(
+                                auth,
+                                ticketId,
+                                ResolvePinResetTicketRequest(
+                                    supportReason = reason,
+                                    temporaryPin = temporaryPin
+                                )
+                            )
+                            if (response.isSuccessful) {
+                                val serverPin = firstStringValue(response.body(), "temporary_pin", "temporaryPin")
+                                ticketActionMessage = serverPin?.let { "Ticket resolved. Temporary PIN: $it" }
+                                    ?: "Ticket resolved successfully."
+                                selectedTicket = null
+                                loadDashboard()
+                            } else {
+                                state = state.copy(error = apiErrorMessage("Could not resolve ticket", response))
+                            }
+                        } catch (e: Exception) {
+                            state = state.copy(error = "Could not resolve ticket: ${e.message ?: e::class.java.simpleName}")
+                        } finally {
+                            ticketActionLoading = false
+                        }
+                    }
+                }
+            },
+            onReject = { reason ->
+                val ticketId = ticket.id
+                val auth = sessionManager.getAuthHeader()
+                when {
+                    ticketId == null -> state = state.copy(error = "Ticket id is missing. Refresh support console and try again.")
+                    auth == null -> state = state.copy(error = "Session expired. Please sign in again.")
+                    else -> scope.launch {
+                        ticketActionLoading = true
+                        try {
+                            val response = NetworkClient.api.rejectPinResetTicket(
+                                auth,
+                                ticketId,
+                                SupportReasonRequest(reason)
+                            )
+                            if (response.isSuccessful) {
+                                ticketActionMessage = "Ticket rejected."
+                                selectedTicket = null
+                                loadDashboard()
+                            } else {
+                                state = state.copy(error = apiErrorMessage("Could not reject ticket", response))
+                            }
+                        } catch (e: Exception) {
+                            state = state.copy(error = "Could not reject ticket: ${e.message ?: e::class.java.simpleName}")
+                        } finally {
+                            ticketActionLoading = false
+                        }
+                    }
+                }
+            }
+        )
     }
 }
 
@@ -2582,6 +2660,100 @@ private fun SupportTicketRow(ticket: SupportTicketUi, onClick: () -> Unit) {
 }
 
 @Composable
+private fun PinResetTicketWorkDialog(
+    ticket: SupportTicketUi,
+    loading: Boolean,
+    onDismiss: () -> Unit,
+    onResolve: (String?, String) -> Unit,
+    onReject: (String) -> Unit
+) {
+    var temporaryPin by remember(ticket.id) { mutableStateOf("") }
+    var reason by remember(ticket.id) { mutableStateOf("") }
+    var validation by remember(ticket.id) { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("Work pending ticket") },
+        text = {
+            Column {
+                Text(ticket.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    ticket.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.66f)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = temporaryPin,
+                    onValueChange = { value -> temporaryPin = value.filter(Char::isDigit).take(8) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Temporary PIN (optional)") },
+                    placeholder = { Text("Leave blank to auto-generate") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = {
+                        reason = it
+                        validation = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Support reason") },
+                    placeholder = { Text("Explain verification and action taken") },
+                    minLines = 3
+                )
+                validation?.let {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !loading,
+                onClick = {
+                    val cleanReason = reason.trim()
+                    val cleanPin = temporaryPin.trim().takeIf { it.isNotBlank() }
+                    validation = when {
+                        cleanReason.length < 10 -> "Support reason must be at least 10 characters."
+                        cleanPin != null && cleanPin.length !in 4..8 -> "Temporary PIN must be 4 to 8 digits."
+                        else -> null
+                    }
+                    if (validation == null) onResolve(cleanPin, cleanReason)
+                }
+            ) {
+                Text(if (loading) "Working..." else "Resolve")
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(
+                    enabled = !loading,
+                    onClick = {
+                        val cleanReason = reason.trim()
+                        validation = if (cleanReason.length < 10) {
+                            "Support reason must be at least 10 characters."
+                        } else {
+                            null
+                        }
+                        if (validation == null) onReject(cleanReason)
+                    }
+                ) {
+                    Text("Reject")
+                }
+                TextButton(enabled = !loading, onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            }
+        }
+    )
+}
+
+@Composable
 private fun SupportDashboardSkeleton() {
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -2647,7 +2819,7 @@ private fun SupportEmptyTickets() {
             Icon(Icons.Default.FactCheck, null, tint = MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = "No recent support tickets found.",
+                text = "No pending support tickets found.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
             )
@@ -2752,6 +2924,34 @@ private fun countUsersMustChangePin(payload: JsonElement?): Int? {
     }
 }
 
+
+private fun supportTicketsFromPinResetPayload(payload: JsonElement?): List<SupportTicketUi> {
+    return dataItems(payload).mapNotNull { item ->
+        val id = firstIntValue(item, "id", "pin_reset_request_id") ?: return@mapNotNull null
+        val userName = nestedString(item, "user", "name") ?: firstStringValue(item, "user_name", "name")
+        val phone = firstStringValue(item, "phone") ?: nestedString(item, "user", "phone")
+        val deviceName = firstStringValue(item, "device_name")
+            ?: nestedString(item, "user_device", "device_name")
+            ?: nestedString(item, "userDevice", "device_name")
+        val matchStatus = firstStringValue(item, "device_match_status")?.replace('_', ' ')
+        val createdAt = firstStringValue(item, "created_at", "createdAt")
+
+        val subject = userName ?: phone ?: "Ticket #$id"
+        val detail = listOfNotNull(
+            phone?.let { "Phone $it" },
+            deviceName,
+            matchStatus,
+            createdAt?.let { supportDateLabel(it) }
+        ).joinToString(" · ").ifBlank { "PIN recovery requires support review." }
+
+        SupportTicketUi(
+            id = id,
+            title = "Reset PIN — $subject",
+            subtitle = detail,
+            type = SupportTicketType.ResetPin
+        )
+    }
+}
 private fun supportTicketsFromAudit(payload: JsonElement?): List<SupportTicketUi> {
     return dataItems(payload).mapNotNull { item ->
         val event = firstStringValue(item, "event", "action", "description", "activity") ?: return@mapNotNull null
