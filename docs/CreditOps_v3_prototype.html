@@ -378,6 +378,27 @@
         .badge-aud { background: var(--md-error-container); color: var(--md-error); }
         .badge-all { background: var(--md-surface-container-high); color: var(--md-on-surface-variant); }
         .badge-sys { background: var(--md-warning-container); color: var(--md-warning-text); }
+        .badge-sysadmin { background: #E4E9F0; color: #3B4A61; }
+
+        /* System-health status dot (dashboard banner) */
+        .health-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+        .health-dot.ok { background: var(--md-success); }
+        .health-dot.degraded { background: var(--md-warning); }
+        .health-dot.down { background: var(--md-error); }
+
+        /* Notification-count badge on an appbar action button (bell icon) */
+        .notif-count {
+            position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 3px;
+            border-radius: 8px; background: var(--md-error); color: white; font-size: 9px; font-weight: 700;
+            display: flex; align-items: center; justify-content: center; border: 2px solid var(--md-surface);
+        }
+
+        /* Support-ticket action-type icon chip (used on ticket/audit rows) */
+        .ticket-type-icon { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+        .ticket-type-icon.reset-pin { background: var(--md-tertiary-container); color: var(--md-tertiary); }
+        .ticket-type-icon.force-logout { background: var(--md-error-container); color: var(--md-error); }
+        .ticket-type-icon.disable-device { background: var(--md-warning-container); color: var(--md-warning-text); }
+        .ticket-type-icon.create-user { background: var(--md-primary-container); color: var(--md-primary); }
 
         /* ============================================================
            PHONE FRAME
@@ -1419,6 +1440,90 @@
         .text-error { color: var(--md-error); }
         .text-success { color: var(--md-success); }
         .text-warning { color: var(--md-warning-text); }
+
+        /* ============================================================
+           ONBOARDING COMPONENTS (Sprint 14 — Customer Onboarding wizard)
+           ============================================================ */
+
+        /* Step progress header — dots + connecting track, current step
+           highlighted. Maps to a horizontal LinearLayout of dot Views
+           joined by 2dp connector Views on Android; no third-party
+           stepper library required. */
+        .stepper { display: flex; align-items: center; margin-bottom: 14px; }
+        .stepper .step-dot {
+            width: 26px; height: 26px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 11px; font-weight: 700; flex: 0 0 auto;
+            background: var(--md-surface-container-high); color: var(--md-on-surface-variant);
+            border: 1.5px solid var(--md-outline-variant);
+            transition: all 0.2s ease;
+        }
+        .stepper .step-dot.done { background: var(--md-primary); color: var(--md-on-primary); border-color: var(--md-primary); }
+        .stepper .step-dot.current { background: var(--md-primary-container); color: var(--md-primary); border-color: var(--md-primary); box-shadow: 0 0 0 3px var(--md-primary-container); }
+        .stepper .step-track { flex: 1; height: 2px; background: var(--md-outline-variant); margin: 0 4px; }
+        .stepper .step-track.done { background: var(--md-primary); }
+        .stepper-label { display: flex; justify-content: space-between; margin-bottom: 14px; margin-top: -8px; }
+        .stepper-label span { font-size: 10px; color: var(--md-on-surface-variant); font-weight: 600; flex: 1; text-align: center; }
+        .stepper-label span.current { color: var(--md-primary); }
+
+        /* Segmented / choice-chip picker — for business_type, identity
+           document type, evidence capture method, etc. Maps to a
+           ChipGroup(singleSelection) using Material3 Chip(style=Filter). */
+        .choice-row { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+        .choice-chip {
+            flex: 1; min-width: 88px; text-align: center; padding: 10px 8px;
+            border-radius: var(--md-radius-sm); border: 1.5px solid var(--md-outline);
+            background: var(--md-surface); cursor: default; box-shadow: var(--md-elevation-1);
+        }
+        .choice-chip .ic { font-size: 20px; color: var(--md-on-surface-variant); display: block; margin-bottom: 4px; }
+        .choice-chip .lb { font-size: 11px; font-weight: 600; color: var(--md-on-surface); }
+        .choice-chip.selected { border-color: var(--md-primary); background: var(--md-primary-container); }
+        .choice-chip.selected .ic, .choice-chip.selected .lb { color: var(--md-primary); }
+
+        /* Evidence / photo capture slot — square tile with camera icon
+           (empty) or captured thumbnail state. Maps to a MaterialCardView
+           (outlined, 16dp corner per UI_STYLE_GUIDE) inside a GridLayout. */
+        .evidence-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+        .evidence-slot {
+            aspect-ratio: 1.15 / 1; border-radius: var(--md-radius-lg);
+            border: 1.5px dashed var(--md-outline); background: var(--md-surface-container);
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+            box-shadow: none; padding: 8px; text-align: center;
+        }
+        .evidence-slot .material-symbols-outlined { font-size: 26px; color: var(--md-on-surface-variant); }
+        .evidence-slot .lb { font-size: 10.5px; font-weight: 600; color: var(--md-on-surface-variant); line-height: 1.3; }
+        .evidence-slot.captured {
+            border-style: solid; border-color: var(--md-success); background: var(--md-success-container);
+        }
+        .evidence-slot.captured .material-symbols-outlined, .evidence-slot.captured .lb { color: var(--md-success); }
+        .evidence-slot.required-missing { border-color: var(--md-error); }
+        .evidence-slot .req-badge { font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--md-error); margin-top: -2px; }
+
+        /* GPS capture card — shows current fix + accuracy + verify state */
+        .gps-card {
+            border-radius: var(--md-radius-md); padding: 14px 16px; margin-bottom: 12px;
+            background: var(--md-surface); border: 1px solid var(--md-outline-variant); box-shadow: var(--md-elevation-1);
+        }
+        .gps-card .gps-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+        .gps-card .coords { font-size: 12px; color: var(--md-on-surface-variant); font-family: monospace; }
+        .gps-card .accuracy-good { color: var(--md-success); }
+        .gps-card .accuracy-poor { color: var(--md-warning-text); }
+
+        /* Checklist row (submission requirement gate) */
+        .checklist-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--md-outline-variant); }
+        .checklist-row:last-child { border-bottom: none; }
+        .checklist-row .material-symbols-outlined { font-size: 20px; flex: 0 0 auto; margin-top: 1px; }
+        .checklist-row.ok .material-symbols-outlined { color: var(--md-success); }
+        .checklist-row.missing .material-symbols-outlined { color: var(--md-error); }
+        .checklist-row .ctext { font-size: 13px; color: var(--md-on-surface); line-height: 1.4; }
+        .checklist-row.missing .ctext { color: var(--md-on-surface); font-weight: 500; }
+        .checklist-row .csub { font-size: 11px; color: var(--md-on-surface-variant); margin-top: 1px; }
+
+        /* Guarantor summary card */
+        .guarantor-card { border-radius: var(--md-radius-md); padding: 14px 16px; margin-bottom: 10px; background: var(--md-surface); border: 1px solid var(--md-outline-variant); box-shadow: var(--md-elevation-1); }
+        .guarantor-card .g-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+        .guarantor-card .g-num { width: 22px; height: 22px; border-radius: 50%; background: var(--md-secondary-container); color: var(--md-secondary); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-right: 8px; }
+        .guarantor-card .g-mini-status { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
         .fw-500 { font-weight: 500; }
         .fw-600 { font-weight: 600; }
         .fw-700 { font-weight: 700; }
@@ -1559,7 +1664,7 @@
     <header class="page-header">
         <div>
             <h1>CreditOps</h1>
-            <div class="sub">Material 3 UI with Fixed Navigation · 57 Screens</div>
+            <div class="sub">Material 3 UI with Fixed Navigation · 87 Screens</div>
         </div>
         <div class="header-controls">
             <select class="role-selector" id="roleFilter" onchange="filterScreens(this.value)">
@@ -1569,6 +1674,7 @@
                 <option value="rm">Regional Manager</option>
                 <option value="ceo">CEO</option>
                 <option value="aud">Auditor</option>
+                <option value="sysadmin">System Admin</option>
                 <option value="sys">System &amp; Edge-Case States</option>
             </select>
             <div class="toggle-pill">
@@ -1623,6 +1729,27 @@
             unlucky frame); and replaced the rigid rod that used to connect the shoulder to the hand (which visibly detached
             from the body whenever the arm extended) with an actual flexible wire whose curve is animated in lockstep with
             the plug's motion, so it always stretches to reach the hand and sags like slack cable when retracted.
+            <br /><b>v10:</b> added the full <b>Customer Onboarding</b> pipeline (Sprint 14 API contract §7) — 14 new screens:
+            business-type selection, customer details, business & location, employment-only takeaway/salary-slip step,
+            identity + customer evidence capture, GPS verification, asset photo + guarantors summary (small/medium only),
+            guarantor form, guarantor evidence &amp; GPS, review &amp; submit checklist (mirrors the server's exact 422
+            messages), duplicate-customer warning, submit success, an FO "My Onboardings" list, and a BM/RM/CEO review
+            &amp; approve/reject/return detail screen. The Customers list FAB now opens this wizard instead of the legacy
+            S06 "Create Customer" screen, which is kept only as the §7.9 compatibility fallback. New components: step
+            progress header, choice-chip picker, evidence capture slot (empty/captured/required-missing states), GPS
+            capture card, submission-requirement checklist row, guarantor summary card — all built from the existing
+            token set, no new colors introduced.
+            <br /><b>v11:</b> added the <b>Sys Admin Support Console</b> — 16 screens (SA01–SA16) on its own five-tab
+            bottom nav (Dashboard · Users · Devices · Audits · Profile), separate from every business-role nav, per
+            API Contract v2 §5.3/§19: sys_admin is a technical support role, not a business operator, and its screens
+            read from <code>/system/support/*</code> rather than the business dashboard/reports/audit-logs routes
+            those other roles use. Two things on the Dashboard tab — "Notifications" and "Support Tickets" — aren't
+            backed by dedicated endpoints in the contract; each screen's caption says exactly what they're computed
+            from (support-overview thresholds, and the audit-events log filtered to support_reason-carrying actions,
+            respectively) so this doesn't get mistaken for confirmed backend behavior. Every action screen that
+            mutates another user or device (create user, reset PIN, force logout, disable device) carries a required
+            support_reason field per §5.5, and the Audits tab deliberately calls <code>/system/support/audit-events</code>
+            instead of the general <code>/audit-logs</code> route, since sys_admin is not in that route's role list.
         </span>
     </div>
 
@@ -1866,7 +1993,7 @@
                         </div>
                     </div>
                 </div>
-                <button class="fab" aria-label="Add Customer"><span class="material-symbols-outlined">person_add</span></button>
+                <button class="fab" aria-label="Start Onboarding"><span class="material-symbols-outlined">person_add</span></button>
                 <div class="navbar">
                     <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Home</span></button>
                     <button class="item active"><span class="ic material-symbols-outlined">people</span><span class="lb">Customers</span></button>
@@ -1875,7 +2002,7 @@
                     <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
                 </div>
             </div>
-            <div class="label"><b>Customers List</b> <span class="badge badge-fo">FO</span></div>
+            <div class="label"><b>Customers List</b> <span class="badge badge-fo">FO</span> — <i>FAB opens the Customer Onboarding wizard (S06B)</i></div>
         </div>
 
         <!-- ============================================================
@@ -1991,7 +2118,929 @@
                     <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
                 </div>
             </div>
-            <div class="label"><b>Create Customer</b> <span class="badge badge-fo">FO</span></div>
+            <div class="label"><b>Create Customer (legacy compat-only, see §7.9)</b> <span class="badge badge-fo">FO</span></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06B: ONBOARDING · START / BUSINESS TYPE - With Nav
+        (FAB "Add Customer" on S04 Customers List now opens this wizard —
+        NOT the legacy S06 Create Customer screen. See POST /customer-onboardings.)
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">close</span></button>
+                    <div class="activity-title">New Onboarding</div>
+                </div>
+                <div class="screen">
+                    <div class="stepper">
+                        <div class="step-dot current">1</div><div class="step-track"></div>
+                        <div class="step-dot">2</div><div class="step-track"></div>
+                        <div class="step-dot">3</div><div class="step-track"></div>
+                        <div class="step-dot">4</div><div class="step-track"></div>
+                        <div class="step-dot">5</div>
+                    </div>
+                    <div class="stepper-label">
+                        <span class="current">Type</span><span>Customer</span><span>Evidence</span><span>Guarantors</span><span>Review</span>
+                    </div>
+                    <div class="title-medium">What kind of customer?</div>
+                    <div class="body-small text-muted" style="margin-bottom: 14px;">This determines which evidence and guarantors are required before submission.</div>
+                    <div class="choice-row" style="flex-direction: column;">
+                        <div class="choice-chip selected" style="min-width: 0; text-align: left; display: flex; align-items: center; gap: 12px; padding: 14px;">
+                            <span class="material-symbols-outlined ic" style="margin: 0;">storefront</span>
+                            <div style="flex:1;">
+                                <div class="lb" style="font-size: 13px;">Small business</div>
+                                <div class="body-small text-muted">Shop, kiosk, small trade · 2 guarantors + asset photo</div>
+                            </div>
+                            <span class="material-symbols-outlined" style="color: var(--md-primary);">radio_button_checked</span>
+                        </div>
+                        <div class="choice-chip" style="min-width: 0; text-align: left; display: flex; align-items: center; gap: 12px; padding: 14px;">
+                            <span class="material-symbols-outlined ic" style="margin: 0;">business_center</span>
+                            <div style="flex:1;">
+                                <div class="lb" style="font-size: 13px;">Medium business</div>
+                                <div class="body-small text-muted">Established trade · 2 guarantors + asset photo</div>
+                            </div>
+                            <span class="material-symbols-outlined" style="color: var(--md-outline);">radio_button_unchecked</span>
+                        </div>
+                        <div class="choice-chip" style="min-width: 0; text-align: left; display: flex; align-items: center; gap: 12px; padding: 14px;">
+                            <span class="material-symbols-outlined ic" style="margin: 0;">work</span>
+                            <div style="flex:1;">
+                                <div class="lb" style="font-size: 13px;">Employment</div>
+                                <div class="body-small text-muted">Salaried customer · takeaway amount + salary slip</div>
+                            </div>
+                            <span class="material-symbols-outlined" style="color: var(--md-outline);">radio_button_unchecked</span>
+                        </div>
+                    </div>
+                    <div class="md-card filled" style="padding: 12px 16px; border: none; margin-bottom: 0;">
+                        <div style="display: flex; align-items: flex-start; gap: 8px;">
+                            <span class="material-symbols-outlined" style="color: var(--md-tertiary); font-size: 18px;">info</span>
+                            <span class="body-small text-muted">A draft is created immediately and saved locally. Nothing is submitted for review until step 5.</span>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block mt-auto">Continue</button>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Home</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">people</span><span class="lb">Customers</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_balance</span><span class="lb">Loans</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">analytics</span><span class="lb">Reports</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Onboarding · Business Type</b> <span class="badge badge-fo">FO</span></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06C: ONBOARDING · CUSTOMER DETAILS - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">New Onboarding</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">save</span></button>
+                </div>
+                <div class="screen">
+                    <div class="stepper">
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot current">2</div><div class="step-track"></div>
+                        <div class="step-dot">3</div><div class="step-track"></div>
+                        <div class="step-dot">4</div><div class="step-track"></div>
+                        <div class="step-dot">5</div>
+                    </div>
+                    <div class="stepper-label">
+                        <span>Type</span><span class="current">Customer</span><span>Evidence</span><span>Guarantors</span><span>Review</span>
+                    </div>
+                    <div class="title-medium" style="margin-bottom: 10px;">Customer details</div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-field">
+                                <label>Full name</label>
+                                <input class="md-input" value="Asha Mteja" placeholder="Full name" />
+                            </div>
+                            <div class="md-field">
+                                <label>Phone number</label>
+                                <input class="md-input" inputmode="tel" value="0712 345 678" placeholder="07XX XXX XXX" />
+                            </div>
+                            <div class="md-btn-row" style="margin-bottom: 14px;">
+                                <div class="md-field" style="margin-bottom: 0; flex: 1;">
+                                    <label>Gender</label>
+                                    <div class="val">Female</div>
+                                </div>
+                                <div class="md-field" style="margin-bottom: 0; flex: 1;">
+                                    <label>Date of birth</label>
+                                    <div class="val">21 May 1994</div>
+                                </div>
+                            </div>
+                            <div class="md-field">
+                                <label>Identity document type</label>
+                                <div class="val">NIDA</div>
+                                <span class="material-symbols-outlined field-icon">expand_more</span>
+                            </div>
+                            <div class="md-field">
+                                <label>Identity document number</label>
+                                <input class="md-input" inputmode="numeric" value="19940521123456789000" placeholder="Document number" />
+                            </div>
+                            <div class="md-field">
+                                <label>Residential address</label>
+                                <input class="md-input" value="Kariakoo, Dar es Salaam" placeholder="Address" />
+                            </div>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block">Continue</button>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Home</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">people</span><span class="lb">Customers</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_balance</span><span class="lb">Loans</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">analytics</span><span class="lb">Reports</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Onboarding · Customer Details</b> <span class="badge badge-fo">FO</span></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06D: ONBOARDING · BUSINESS & LOCATION (Small/Medium) - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">New Onboarding</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">save</span></button>
+                </div>
+                <div class="screen">
+                    <div class="stepper">
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot current">2</div><div class="step-track"></div>
+                        <div class="step-dot">3</div><div class="step-track"></div>
+                        <div class="step-dot">4</div><div class="step-track"></div>
+                        <div class="step-dot">5</div>
+                    </div>
+                    <div class="stepper-label">
+                        <span>Type</span><span class="current">Business</span><span>Evidence</span><span>Guarantors</span><span>Review</span>
+                    </div>
+                    <div class="title-medium" style="margin-bottom: 10px;">Business & location</div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-field">
+                                <label>Business name</label>
+                                <input class="md-input" value="Asha Shop" placeholder="Business name" />
+                            </div>
+                            <div class="md-field">
+                                <label>Business location / landmark</label>
+                                <input class="md-input" value="Kariakoo Market" placeholder="Location" />
+                            </div>
+                            <div class="md-btn-row" style="margin-bottom: 14px;">
+                                <div class="md-field" style="margin-bottom: 0; flex: 1;">
+                                    <label>Monthly revenue est.</label>
+                                    <input class="md-input" inputmode="numeric" value="1,200,000" placeholder="TZS" />
+                                </div>
+                                <div class="md-field" style="margin-bottom: 0; flex: 1;">
+                                    <label>Business age (months)</label>
+                                    <input class="md-input" inputmode="numeric" value="24" placeholder="Months" />
+                                </div>
+                            </div>
+                            <div class="gps-card">
+                                <div class="gps-head">
+                                    <span class="label-large" style="text-transform: none; letter-spacing: 0;">Business location</span>
+                                    <span class="md-chip success"><i></i>Captured</span>
+                                </div>
+                                <div class="coords accuracy-good">-6.810000, 39.280000 · ±10m</div>
+                            </div>
+                            <div class="gps-card">
+                                <div class="gps-head">
+                                    <span class="label-large" style="text-transform: none; letter-spacing: 0;">Home location</span>
+                                    <span class="md-chip warning"><i></i>Tap to capture</span>
+                                </div>
+                                <button class="md-btn md-btn-outline md-btn-sm md-btn-block"><span class="material-symbols-outlined" style="font-size:16px;">my_location</span> Capture home GPS</button>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block">Continue</button>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Home</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">people</span><span class="lb">Customers</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_balance</span><span class="lb">Loans</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">analytics</span><span class="lb">Reports</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Onboarding · Business & Location</b> <span class="badge badge-fo">FO</span> — <i>business.*, location.* payload; monthly_revenue_estimate &amp; business_age_months shown for small/medium</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06E: ONBOARDING · EMPLOYMENT DETAILS (conditional) - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">New Onboarding</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">save</span></button>
+                </div>
+                <div class="screen">
+                    <div class="stepper">
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot current">2</div><div class="step-track"></div>
+                        <div class="step-dot">3</div><div class="step-track"></div>
+                        <div class="step-dot">4</div><div class="step-track"></div>
+                        <div class="step-dot">5</div>
+                    </div>
+                    <div class="stepper-label">
+                        <span>Type</span><span class="current">Employment</span><span>Evidence</span><span>Guarantors</span><span>Review</span>
+                    </div>
+                    <div class="title-medium" style="margin-bottom: 4px;">Employment details</div>
+                    <div class="body-small text-muted" style="margin-bottom: 14px;">Only shown when business_type = employment.</div>
+                    <div class="md-field">
+                        <label>Employer / business name</label>
+                        <input class="md-input" value="Tanesco Ltd" placeholder="Employer name" />
+                    </div>
+                    <div class="amount-field md-field">
+                        <label>Current takeaway amount (required)</label>
+                        <div><span class="currency-prefix">TZS</span><input class="md-input amount-input" inputmode="numeric" value="850,000" /></div>
+                    </div>
+                    <div class="keyboard-hint"><span class="material-symbols-outlined">keyboard</span>Uses your device's number keyboard</div>
+                    <div class="label-large" style="margin-bottom: 8px; text-transform:none; letter-spacing:0;">Salary slip (required)</div>
+                    <div class="evidence-grid" style="grid-template-columns: 1fr;">
+                        <div class="evidence-slot">
+                            <span class="material-symbols-outlined">upload_file</span>
+                            <span class="lb">Upload salary slip photo/PDF</span>
+                            <span class="req-badge">Required</span>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block mt-auto">Continue</button>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Home</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">people</span><span class="lb">Customers</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_balance</span><span class="lb">Loans</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">analytics</span><span class="lb">Reports</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Onboarding · Employment Details</b> <span class="badge badge-fo">FO</span> — <i>current_takeaway_amount + salary_slip evidence, required only for business_type=employment</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06F: ONBOARDING · IDENTITY & CUSTOMER EVIDENCE - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">New Onboarding</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">save</span></button>
+                </div>
+                <div class="screen">
+                    <div class="stepper">
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot current">3</div><div class="step-track"></div>
+                        <div class="step-dot">4</div><div class="step-track"></div>
+                        <div class="step-dot">5</div>
+                    </div>
+                    <div class="stepper-label">
+                        <span>Type</span><span>Customer</span><span class="current">Evidence</span><span>Guarantors</span><span>Review</span>
+                    </div>
+                    <div class="title-medium" style="margin-bottom: 4px;">Identity evidence</div>
+                    <div class="body-small text-muted" style="margin-bottom: 12px;">Required for every customer before submission.</div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="evidence-grid">
+                                <div class="evidence-slot captured">
+                                    <span class="material-symbols-outlined">check_circle</span>
+                                    <span class="lb">ID front — captured</span>
+                                </div>
+                                <div class="evidence-slot required-missing">
+                                    <span class="material-symbols-outlined">photo_camera</span>
+                                    <span class="lb">ID back</span>
+                                    <span class="req-badge">Required</span>
+                                </div>
+                                <div class="evidence-slot captured">
+                                    <span class="material-symbols-outlined">check_circle</span>
+                                    <span class="lb">Customer photo — captured</span>
+                                </div>
+                                <div class="evidence-slot">
+                                    <span class="material-symbols-outlined">storefront</span>
+                                    <span class="lb">Business photo</span>
+                                </div>
+                                <div class="evidence-slot">
+                                    <span class="material-symbols-outlined">home</span>
+                                    <span class="lb">Home photo</span>
+                                </div>
+                            </div>
+                            <div class="md-card filled" style="padding: 12px 16px; border: none;">
+                                <div style="display: flex; align-items: flex-start; gap: 8px;">
+                                    <span class="material-symbols-outlined" style="color: var(--md-tertiary); font-size: 18px;">info</span>
+                                    <span class="body-small text-muted">Each photo captures GPS + timestamp automatically and uploads via <b>POST .../evidences</b> (multipart) tagged with its evidence_type.</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block">Continue</button>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Home</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">people</span><span class="lb">Customers</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_balance</span><span class="lb">Loans</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">analytics</span><span class="lb">Reports</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Onboarding · Identity & Customer Evidence</b> <span class="badge badge-fo">FO</span> — <i>identity_document_front/back required; customer_photo, business_photo, home_photo optional evidence_type values</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06G: ONBOARDING · GPS VERIFICATION - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">New Onboarding</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">save</span></button>
+                </div>
+                <div class="screen">
+                    <div class="stepper">
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot current">3</div><div class="step-track"></div>
+                        <div class="step-dot">4</div><div class="step-track"></div>
+                        <div class="step-dot">5</div>
+                    </div>
+                    <div class="stepper-label">
+                        <span>Type</span><span>Customer</span><span class="current">GPS</span><span>Guarantors</span><span>Review</span>
+                    </div>
+                    <div class="title-medium" style="margin-bottom: 4px;">GPS verification</div>
+                    <div class="body-small text-muted" style="margin-bottom: 12px;">Confirms customer_home and customer_business coordinates.</div>
+                    <div class="gps-card">
+                        <div class="gps-head">
+                            <div class="text" style="display:flex; align-items:center; gap:8px;"><span class="material-symbols-outlined" style="color: var(--md-primary); font-size:18px;">storefront</span><b class="body-medium fw-600">Business location</b></div>
+                            <span class="md-chip success"><i></i>Verified</span>
+                        </div>
+                        <div class="coords accuracy-good">-6.810000, 39.280000 · ±10m accuracy</div>
+                    </div>
+                    <div class="gps-card">
+                        <div class="gps-head">
+                            <div class="text" style="display:flex; align-items:center; gap:8px;"><span class="material-symbols-outlined" style="color: var(--md-primary); font-size:18px;">home</span><b class="body-medium fw-600">Home location</b></div>
+                            <span class="md-chip success"><i></i>Verified</span>
+                        </div>
+                        <div class="coords accuracy-good">-6.820000, 39.290000 · ±12m accuracy</div>
+                    </div>
+                    <div class="md-card filled" style="padding: 12px 16px; border: none;">
+                        <div style="display: flex; align-items: flex-start; gap: 8px;">
+                            <span class="material-symbols-outlined" style="color: var(--md-warning-text); font-size: 18px;">warning</span>
+                            <span class="body-small text-muted">Accuracy worse than 30m is auto-flagged (verification_status = flagged) and reviewed by the branch manager.</span>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block mt-auto">Continue</button>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Home</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">people</span><span class="lb">Customers</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_balance</span><span class="lb">Loans</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">analytics</span><span class="lb">Reports</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Onboarding · GPS Verification</b> <span class="badge badge-fo">FO</span> — <i>POST .../gps-verifications, verification_type=customer_home|customer_business</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06H: ONBOARDING · ASSET EVIDENCE & GUARANTORS SUMMARY (Small/Medium) - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">New Onboarding</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">save</span></button>
+                </div>
+                <div class="screen">
+                    <div class="stepper">
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot current">4</div><div class="step-track"></div>
+                        <div class="step-dot">5</div>
+                    </div>
+                    <div class="stepper-label">
+                        <span>Type</span><span>Customer</span><span>Evidence</span><span class="current">Guarantors</span><span>Review</span>
+                    </div>
+                    <div class="title-medium" style="margin-bottom: 4px;">Asset & guarantors</div>
+                    <div class="body-small text-muted" style="margin-bottom: 12px;">Required for small / medium business customers only.</div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="label-large" style="margin-bottom: 8px; text-transform:none; letter-spacing:0;">Asset / inventory photo</div>
+                            <div class="evidence-grid" style="grid-template-columns: 1fr; margin-bottom: 4px;">
+                                <div class="evidence-slot captured">
+                                    <span class="material-symbols-outlined">check_circle</span>
+                                    <span class="lb">Asset inventory photo — captured</span>
+                                </div>
+                            </div>
+                            <div class="label-large" style="margin: 16px 0 8px; text-transform:none; letter-spacing:0;">Guarantors (2 required)</div>
+                            <div class="guarantor-card">
+                                <div class="g-head">
+                                    <div style="display:flex; align-items:center;"><span class="g-num">1</span><b class="body-medium">Juma Ally</b></div>
+                                    <span class="md-chip success"><i></i>Complete</span>
+                                </div>
+                                <div class="body-small text-muted">0788 000 001 · Business associate</div>
+                                <div class="g-mini-status">
+                                    <span class="md-chip success" style="font-size:9px;"><i></i>ID</span>
+                                    <span class="md-chip success" style="font-size:9px;"><i></i>Collateral</span>
+                                    <span class="md-chip success" style="font-size:9px;"><i></i>GPS</span>
+                                </div>
+                            </div>
+                            <div class="guarantor-card" style="border-style: dashed; display:flex; align-items:center; justify-content:center; padding: 18px; cursor: default;">
+                                <div style="text-align:center;">
+                                    <span class="material-symbols-outlined" style="color: var(--md-primary); font-size: 24px;">person_add</span>
+                                    <div class="label-large text-primary" style="text-transform:none; letter-spacing:0; margin-top:4px;">Add guarantor 2 of 2</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block">Continue</button>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Home</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">people</span><span class="lb">Customers</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_balance</span><span class="lb">Loans</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">analytics</span><span class="lb">Reports</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Onboarding · Asset & Guarantors Summary</b> <span class="badge badge-fo">FO</span> — <i>asset_inventory_photo + exactly 2 guarantors required for business_type=small|medium</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06I: ONBOARDING · GUARANTOR FORM - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">close</span></button>
+                    <div class="activity-title">Guarantor 2</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">save</span></button>
+                </div>
+                <div class="screen">
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-field">
+                                <label>Full name</label>
+                                <input class="md-input" placeholder="Guarantor full name" />
+                            </div>
+                            <div class="md-field">
+                                <label>Phone number</label>
+                                <input class="md-input" inputmode="tel" placeholder="07XX XXX XXX" />
+                            </div>
+                            <div class="md-field">
+                                <label>Relationship to customer</label>
+                                <input class="md-input" placeholder="e.g. Business associate" />
+                            </div>
+                            <div class="md-field">
+                                <label>Identity document type</label>
+                                <div class="val placeholder">Select document type</div>
+                                <span class="material-symbols-outlined field-icon">expand_more</span>
+                            </div>
+                            <div class="md-field">
+                                <label>Identity document number</label>
+                                <input class="md-input" inputmode="numeric" placeholder="Document number" />
+                            </div>
+                            <div class="md-field">
+                                <label>Home address</label>
+                                <input class="md-input" placeholder="Address" />
+                            </div>
+                            <div class="md-btn-row" style="margin-bottom: 14px;">
+                                <div class="md-field" style="margin-bottom: 0; flex: 1;">
+                                    <label>Workplace / business name</label>
+                                    <input class="md-input" placeholder="Name" />
+                                </div>
+                                <div class="md-field" style="margin-bottom: 0; flex: 1;">
+                                    <label>Type</label>
+                                    <div class="val placeholder">Business</div>
+                                </div>
+                            </div>
+                            <div class="amount-field md-field">
+                                <label>Collateral estimated value</label>
+                                <div><span class="currency-prefix">TZS</span><input class="md-input amount-input" inputmode="numeric" placeholder="0" /></div>
+                            </div>
+                            <div class="md-field">
+                                <label>Collateral description</label>
+                                <input class="md-input" placeholder="e.g. Shop inventory" />
+                            </div>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block">Save guarantor</button>
+                </div>
+            </div>
+            <div class="label"><b>Guarantor Form</b> <span class="badge badge-fo">FO</span> — <i>POST .../guarantors — guarantor_position, identity + workplace + collateral fields</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06J: ONBOARDING · GUARANTOR EVIDENCE & GPS - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">Guarantor 2 · Evidence</div>
+                </div>
+                <div class="screen">
+                    <div class="role-chip" style="background: var(--md-secondary-container); color: var(--md-secondary);"><i style="background: var(--md-secondary);"></i>Juma Hardware</div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="label-large" style="margin-bottom: 8px; text-transform:none; letter-spacing:0;">Identity & collateral evidence</div>
+                            <div class="evidence-grid">
+                                <div class="evidence-slot captured"><span class="material-symbols-outlined">check_circle</span><span class="lb">ID front</span></div>
+                                <div class="evidence-slot required-missing"><span class="material-symbols-outlined">photo_camera</span><span class="lb">ID back</span><span class="req-badge">Required</span></div>
+                                <div class="evidence-slot required-missing"><span class="material-symbols-outlined">inventory_2</span><span class="lb">Collateral photo</span><span class="req-badge">Required</span></div>
+                                <div class="evidence-slot"><span class="material-symbols-outlined">description</span><span class="lb">Collateral document</span></div>
+                            </div>
+                            <div class="label-large" style="margin: 14px 0 8px; text-transform:none; letter-spacing:0;">GPS verification</div>
+                            <div class="gps-card">
+                                <div class="gps-head">
+                                    <div class="text" style="display:flex; align-items:center; gap:8px;"><span class="material-symbols-outlined" style="color: var(--md-primary); font-size:18px;">home</span><b class="body-medium fw-600">Guarantor home</b></div>
+                                    <span class="md-chip success"><i></i>Verified</span>
+                                </div>
+                            </div>
+                            <div class="gps-card">
+                                <div class="gps-head">
+                                    <div class="text" style="display:flex; align-items:center; gap:8px;"><span class="material-symbols-outlined" style="color: var(--md-primary); font-size:18px;">work</span><b class="body-medium fw-600">Guarantor workplace</b></div>
+                                    <span class="md-chip warning"><i></i>Tap to capture</span>
+                                </div>
+                            </div>
+                            <div class="gps-card">
+                                <div class="gps-head">
+                                    <div class="text" style="display:flex; align-items:center; gap:8px;"><span class="material-symbols-outlined" style="color: var(--md-primary); font-size:18px;">place</span><b class="body-medium fw-600">Collateral location</b></div>
+                                    <span class="md-chip warning"><i></i>Tap to capture</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block">Done with this guarantor</button>
+                </div>
+            </div>
+            <div class="label"><b>Guarantor Evidence & GPS</b> <span class="badge badge-fo">FO</span> — <i>guarantor evidence_type set + verification_type=guarantor_home|guarantor_workplace|collateral_location, linked via customer_onboarding_guarantor_id</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06K: ONBOARDING · REVIEW & SUBMIT CHECKLIST - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">New Onboarding</div>
+                </div>
+                <div class="screen">
+                    <div class="stepper">
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot done"><span class="material-symbols-outlined" style="font-size:14px;">check</span></div><div class="step-track done"></div>
+                        <div class="step-dot current">5</div>
+                    </div>
+                    <div class="stepper-label">
+                        <span>Type</span><span>Customer</span><span>Evidence</span><span>Guarantors</span><span class="current">Review</span>
+                    </div>
+                    <div class="title-medium">Asha Mteja</div>
+                    <div class="body-small text-muted" style="margin-bottom: 10px;">Asha Shop · Small business · Draft</div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-card" style="padding: 4px 16px;">
+                                <div class="checklist-row ok">
+                                    <span class="material-symbols-outlined">check_circle</span>
+                                    <div class="ctext">Identity document type & number</div>
+                                </div>
+                                <div class="checklist-row missing">
+                                    <span class="material-symbols-outlined">cancel</span>
+                                    <div>
+                                        <div class="ctext">Back image of the identity document</div>
+                                        <div class="csub">Required before submission</div>
+                                    </div>
+                                </div>
+                                <div class="checklist-row ok">
+                                    <span class="material-symbols-outlined">check_circle</span>
+                                    <div class="ctext">Customer home GPS verified</div>
+                                </div>
+                                <div class="checklist-row ok">
+                                    <span class="material-symbols-outlined">check_circle</span>
+                                    <div class="ctext">Customer business GPS verified</div>
+                                </div>
+                                <div class="checklist-row ok">
+                                    <span class="material-symbols-outlined">check_circle</span>
+                                    <div class="ctext">Asset / inventory photo</div>
+                                </div>
+                                <div class="checklist-row missing">
+                                    <span class="material-symbols-outlined">cancel</span>
+                                    <div>
+                                        <div class="ctext">Two guarantors required</div>
+                                        <div class="csub">1 of 2 added</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="md-card filled" style="padding: 12px 16px; border: none; margin-top: 12px;">
+                                <div style="display: flex; align-items: flex-start; gap: 8px;">
+                                    <span class="material-symbols-outlined" style="color: var(--md-error); font-size: 18px;">error</span>
+                                    <span class="body-small text-muted">2 items remaining. These are the exact messages the server returns on a 422 — fix them here before submit is enabled.</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block" style="opacity: 0.5;" disabled>Submit for review</button>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Home</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">people</span><span class="lb">Customers</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_balance</span><span class="lb">Loans</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">analytics</span><span class="lb">Reports</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Onboarding · Review & Submit</b> <span class="badge badge-fo">FO</span> — <i>mirrors POST .../submit 422 validation messages as a live checklist; Submit disabled until all rows are ok</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06L: ONBOARDING · DUPLICATE CUSTOMER DETECTED - No Nav
+        ============================================================ -->
+        <div class="screen-wrapper no-nav" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="screen" style="justify-content: center; align-items: center; text-align: center; padding: 28px;">
+                    <div style="width: 72px; height: 72px; border-radius: 50%; background: var(--md-warning-container); display: flex; align-items: center; justify-content: center; margin-bottom: 20px;">
+                        <span class="material-symbols-outlined" style="font-size: 36px; color: var(--md-warning-text);">person_search</span>
+                    </div>
+                    <div class="title-large" style="margin-bottom: 8px;">Possible duplicate customer</div>
+                    <div class="body-medium text-muted" style="margin-bottom: 20px;">A similar customer already exists nearby. Creating a new record may duplicate this person.</div>
+                    <div class="md-row" style="width: 100%; text-align: left; margin-bottom: 20px;">
+                        <div class="icon warning"><span class="material-symbols-outlined">person</span></div>
+                        <div class="text"><b>Asha J. Mteja</b><span>0712 345 678 · Kariakoo · 40m away</span></div>
+                    </div>
+                    <button class="md-btn md-btn-filled-warning md-btn-block">Escalate to manager review</button>
+                    <button class="md-btn md-btn-outline md-btn-block mt-1">View existing customer</button>
+                    <button class="md-btn md-btn-text mt-1">This is a different person</button>
+                </div>
+            </div>
+            <div class="label"><b>Onboarding · Duplicate Detected</b> <span class="badge badge-fo">FO</span> — <i>POST /customers/duplicate-check run at step 2; blocks normal submission, escalates to review instead of creating a duplicate</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06M: ONBOARDING · SUBMITTED SUCCESS - No Nav
+        ============================================================ -->
+        <div class="screen-wrapper no-nav" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="screen" style="justify-content: center; align-items: center; text-align: center; padding: 28px;">
+                    <div style="width: 80px; height: 80px; border-radius: 50%; background: var(--md-success-container); display: flex; align-items: center; justify-content: center; margin-bottom: 20px;">
+                        <span class="material-symbols-outlined" style="font-size: 40px; color: var(--md-success);">task_alt</span>
+                    </div>
+                    <div class="title-large" style="margin-bottom: 8px;">Submitted for review</div>
+                    <div class="body-medium text-muted" style="margin-bottom: 24px;">Asha Mteja's onboarding has been sent to your branch manager for approval.</div>
+                    <div class="paper" style="width: 100%; text-align: left; margin-bottom: 24px;">
+                        <div class="ln"><span>Status</span><b class="text-warning">Submitted</b></div>
+                        <div class="ln"><span>Reference</span><b>ONB-100482</b></div>
+                        <div class="ln"><span>Submitted</span><b>10 Jul 2026, 13:30</b></div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block">Back to Customers</button>
+                    <button class="md-btn md-btn-text mt-1">Start another onboarding</button>
+                </div>
+            </div>
+            <div class="label"><b>Onboarding · Submitted</b> <span class="badge badge-fo">FO</span> — <i>POST .../submit succeeded, status draft/returned → submitted</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06N: ONBOARDING · MY ONBOARDINGS LIST - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="fo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">Onboardings</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">filter_list</span></button>
+                </div>
+                <div class="screen">
+                    <div class="role-chip"><i></i>Field Officer</div>
+                    <div style="display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto;">
+                        <span class="md-chip primary"><i></i>All 8</span>
+                        <span class="md-chip"><i></i>Draft 3</span>
+                        <span class="md-chip warning"><i></i>Returned 1</span>
+                        <span class="md-chip"><i></i>Submitted 2</span>
+                        <span class="md-chip success"><i></i>Approved 2</span>
+                    </div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-row">
+                                <div class="icon warning"><span class="material-symbols-outlined">edit_note</span></div>
+                                <div class="text"><b>Asha Mteja</b><span>Small business · Draft · 2/6 requirements</span></div>
+                                <span class="trail warning">Draft</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon error"><span class="material-symbols-outlined">undo</span></div>
+                                <div class="text"><b>Neema Kessy</b><span>Employment · Returned by BM</span></div>
+                                <span class="trail error">Returned</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon tertiary"><span class="material-symbols-outlined">hourglass_top</span></div>
+                                <div class="text"><b>David Mushi</b><span>Medium business · Awaiting BM review</span></div>
+                                <span class="trail tertiary">Submitted</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon success"><span class="material-symbols-outlined">verified</span></div>
+                                <div class="text"><b>Halima Said</b><span>Small business · Customer created</span></div>
+                                <span class="trail success">Approved</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <button class="fab" aria-label="Add Customer"><span class="material-symbols-outlined">person_add</span></button>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Home</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">people</span><span class="lb">Customers</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_balance</span><span class="lb">Loans</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">analytics</span><span class="lb">Reports</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>My Onboardings</b> <span class="badge badge-fo">FO</span> — <i>GET /customer-onboardings?status=&amp;officer_id=me — reachable from Customers tab, sits alongside the plain Customers list</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN S06O: ONBOARDING REVIEW DETAIL (Manager) - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="bm rm ceo">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">Onboarding Review</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">more_vert</span></button>
+                </div>
+                <div class="screen">
+                    <div class="role-chip" style="background: var(--md-secondary-container); color: var(--md-secondary);"><i style="background: var(--md-secondary);"></i>Branch Manager</div>
+                    <div class="title-medium">David Mushi</div>
+                    <div class="body-small text-muted" style="margin-bottom: 10px;">Medium business · Submitted by FO Juma · 2 days ago</div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-row">
+                                <div class="icon primary"><span class="material-symbols-outlined">badge</span></div>
+                                <div class="text"><b>Identity</b><span>NIDA · 19870303xxxxxxxxxxxx</span></div>
+                                <span class="md-chip success"><i></i>Complete</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon success"><span class="material-symbols-outlined">location_on</span></div>
+                                <div class="text"><b>GPS</b><span>Home & business verified</span></div>
+                                <span class="md-chip success"><i></i>Verified</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon success"><span class="material-symbols-outlined">groups</span></div>
+                                <div class="text"><b>Guarantors</b><span>2 of 2 · Evidence complete</span></div>
+                                <span class="md-chip success"><i></i>Complete</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon warning"><span class="material-symbols-outlined">person_search</span></div>
+                                <div class="text"><b>Duplicate check</b><span>No matches found</span></div>
+                                <span class="md-chip success"><i></i>Clear</span>
+                            </div>
+                            <div class="label-large" style="margin: 12px 0 8px; text-transform:none; letter-spacing:0;">Evidence photos</div>
+                            <div class="evidence-grid">
+                                <div class="evidence-slot captured"><span class="material-symbols-outlined">check_circle</span><span class="lb">ID front</span></div>
+                                <div class="evidence-slot captured"><span class="material-symbols-outlined">check_circle</span><span class="lb">ID back</span></div>
+                                <div class="evidence-slot captured"><span class="material-symbols-outlined">check_circle</span><span class="lb">Asset photo</span></div>
+                                <div class="evidence-slot captured"><span class="material-symbols-outlined">check_circle</span><span class="lb">Home photo</span></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="md-field" style="margin-top: 8px;">
+                        <label>Note (required for return / reject)</label>
+                        <div class="val placeholder">Add a comment...</div>
+                    </div>
+                    <div class="md-btn-row">
+                        <button class="md-btn md-btn-outline md-btn-sm text-error">Reject</button>
+                        <button class="md-btn md-btn-outline md-btn-sm">Return</button>
+                        <button class="md-btn md-btn-filled-success md-btn-sm">Approve</button>
+                    </div>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Home</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">groups</span><span class="lb">Staff</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_balance</span><span class="lb">Loans</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">analytics</span><span class="lb">Reports</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Onboarding Review Detail</b> <span class="badge badge-bm">BM</span> <span class="badge badge-rm">RM</span> <span class="badge badge-ceo">CEO</span> — <i>POST .../approve|reject|return · approve creates the customer record and links onboarding.customer_id</i></div>
         </div>
 
         <!-- ============================================================
@@ -4383,6 +5432,860 @@
             </div>
             <div class="label"><b>Connection Lost</b> <span class="badge badge-sys">SYS</span></div>
         </div>
+
+        <!-- ============================================================
+        SCREEN SA01: SYS ADMIN · DASHBOARD (Support Overview) - With Nav
+        Endpoint: GET /system/support/overview. Role: sys_admin only.
+        "Notifications" and "Tickets" below are UI concepts derived from
+        this response + GET /system/support/audit-events — there is no
+        separate notifications/tickets endpoint in the API contract; see
+        the note on SA02/SA03 for exactly how each is computed.
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">menu</span></button>
+                    <div class="activity-title">Support Console</div>
+                    <button class="action-btn" style="position: relative;">
+                        <span class="material-symbols-outlined">notifications</span>
+                        <span class="notif-count">4</span>
+                    </button>
+                </div>
+                <div class="screen">
+                    <div class="role-chip" style="background: #E4E9F0; color: #3B4A61;"><i style="background: #3B4A61;"></i>System Admin · Support</div>
+                    <div class="md-card" style="padding: 14px 16px;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px;">
+                            <div style="display:flex; align-items:center;"><span class="health-dot ok"></span><b class="body-medium fw-600">All systems operational</b></div>
+                            <span class="body-small text-muted">Checked 2m ago</span>
+                        </div>
+                        <div class="body-small text-muted">API, sync queue, and push delivery are healthy.</div>
+                    </div>
+                    <div class="tiles">
+                        <div class="tile">
+                            <div class="material-symbols-outlined" style="color: var(--md-primary);">group</div>
+                            <div class="num">214</div>
+                            <div class="cap">Total users</div>
+                        </div>
+                        <div class="tile">
+                            <div class="material-symbols-outlined" style="color: var(--md-tertiary);">devices</div>
+                            <div class="num">187</div>
+                            <div class="cap">Active devices</div>
+                        </div>
+                        <div class="tile">
+                            <div class="material-symbols-outlined" style="color: var(--md-error);">phonelink_erase</div>
+                            <div class="num">6</div>
+                            <div class="cap">Disabled devices</div>
+                        </div>
+                        <div class="tile">
+                            <div class="material-symbols-outlined" style="color: var(--md-warning-text);">lock_reset</div>
+                            <div class="num">9</div>
+                            <div class="cap">Pending PIN resets</div>
+                        </div>
+                    </div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; margin: 4px 0 8px;">
+                        <div class="label-large" style="text-transform: none; letter-spacing: 0;">Recent support tickets</div>
+                        <span class="body-small text-primary" style="font-weight: 600;">View all</span>
+                    </div>
+                    <div class="md-row">
+                        <div class="ticket-type-icon reset-pin"><span class="material-symbols-outlined">lock_reset</span></div>
+                        <div class="text"><b>Reset PIN — Neema K.</b><span>"User forgot PIN, identity verified." · 12m ago</span></div>
+                    </div>
+                    <div class="md-row">
+                        <div class="ticket-type-icon disable-device"><span class="material-symbols-outlined">phonelink_erase</span></div>
+                        <div class="text"><b>Disable device — David M.</b><span>"Lost phone reported by branch." · 1h ago</span></div>
+                    </div>
+                    <div class="md-row">
+                        <div class="ticket-type-icon force-logout"><span class="material-symbols-outlined">logout</span></div>
+                        <div class="text"><b>Force logout — Halima S.</b><span>"Compromised credentials reported." · 3h ago</span></div>
+                    </div>
+                </div>
+                <div class="navbar">
+                    <button class="item active"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Dashboard</span><span class="badge-dot"></span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">group</span><span class="lb">Users</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">devices</span><span class="lb">Devices</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">fact_check</span><span class="lb">Audits</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Sys Admin · Dashboard (Support Overview)</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>GET /system/support/overview — this is the sysadmin's only dashboard; GET /dashboard/overview is a business-role endpoint sys_admin does not use</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA02: SYS ADMIN · NOTIFICATIONS - With Nav
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">Notifications</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">done_all</span></button>
+                </div>
+                <div class="screen">
+                    <div class="md-card filled" style="padding: 12px 16px; border: none;">
+                        <div style="display: flex; align-items: flex-start; gap: 8px;">
+                            <span class="material-symbols-outlined" style="color: var(--md-tertiary); font-size: 18px;">info</span>
+                            <span class="body-small text-muted">These are computed client-side from the support overview and audit-event counts below their thresholds — there's no dedicated notifications endpoint yet.</span>
+                        </div>
+                    </div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-row">
+                                <div class="icon error"><span class="material-symbols-outlined">phonelink_erase</span></div>
+                                <div class="text"><b>6 devices disabled this week</b><span>3 flagged "lost phone" — confirm with branch managers</span></div>
+                                <span class="trail error">New</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon warning"><span class="material-symbols-outlined">lock_reset</span></div>
+                                <div class="text"><b>5 users stuck on must_change_pin</b><span>Pending &gt;7 days · from /system/support/users filter</span></div>
+                                <span class="trail warning">New</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon tertiary"><span class="material-symbols-outlined">sync_problem</span></div>
+                                <div class="text"><b>Elevated sync error rate</b><span>Ilala branch · 14% of onboarding drafts pending &gt;24h</span></div>
+                                <span class="trail tertiary">New</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon success"><span class="material-symbols-outlined">check_circle</span></div>
+                                <div class="text"><b>Weekly audit export completed</b><span>2,204 events · yesterday, 23:00</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="navbar">
+                    <button class="item active"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Dashboard</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">group</span><span class="lb">Users</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">devices</span><span class="lb">Devices</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">fact_check</span><span class="lb">Audits</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Sys Admin · Notifications</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>derived from /system/support/overview counts + /system/support/audit-events, not a dedicated endpoint — flag this to backend if push-style delivery is wanted</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA03: SYS ADMIN · SUPPORT TICKETS (Action Log) - With Nav
+        "Tickets" = every sys_admin support action, which the API already
+        forces to carry a support_reason (§5.5). This screen is that log,
+        not a new backend concept.
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">Support Tickets</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">filter_list</span></button>
+                </div>
+                <div class="screen">
+                    <div style="display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto;">
+                        <span class="md-chip primary"><i></i>All</span>
+                        <span class="md-chip"><i></i>Reset PIN</span>
+                        <span class="md-chip"><i></i>Force logout</span>
+                        <span class="md-chip"><i></i>Disable device</span>
+                        <span class="md-chip"><i></i>Create user</span>
+                    </div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-row">
+                                <div class="ticket-type-icon reset-pin"><span class="material-symbols-outlined">lock_reset</span></div>
+                                <div class="text"><b>Reset PIN</b><span>Neema Kessy · "User forgot PIN, identity verified." · 12m ago</span></div>
+                            </div>
+                            <div class="md-row">
+                                <div class="ticket-type-icon disable-device"><span class="material-symbols-outlined">phonelink_erase</span></div>
+                                <div class="text"><b>Disable device</b><span>David Mushi's Galaxy A15 · "Lost phone reported by branch." · 1h ago</span></div>
+                            </div>
+                            <div class="md-row">
+                                <div class="ticket-type-icon force-logout"><span class="material-symbols-outlined">logout</span></div>
+                                <div class="text"><b>Force logout</b><span>Halima Said · "Compromised credentials reported." · 3h ago</span></div>
+                            </div>
+                            <div class="md-row">
+                                <div class="ticket-type-icon create-user"><span class="material-symbols-outlined">person_add</span></div>
+                                <div class="text"><b>Create user</b><span>Juma Ally (fo) · "Initial support setup." · Yesterday</span></div>
+                            </div>
+                            <div class="md-row">
+                                <div class="ticket-type-icon reset-pin"><span class="material-symbols-outlined">lock_reset</span></div>
+                                <div class="text"><b>Reset PIN</b><span>Asha Mteja · "Device replaced, PIN unknown." · 2 days ago</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="navbar">
+                    <button class="item active"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Dashboard</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">group</span><span class="lb">Users</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">devices</span><span class="lb">Devices</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">fact_check</span><span class="lb">Audits</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Sys Admin · Support Tickets</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>reads as GET /system/support/audit-events filtered to actor's own support-flagged actions (reset-pin, force-logout, disable, create-user)</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA04: SYS ADMIN · SUPPORT TICKET DETAIL - No Nav
+        ============================================================ -->
+        <div class="screen-wrapper no-nav" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">Ticket Detail</div>
+                </div>
+                <div class="screen">
+                    <div class="ticket-type-icon disable-device" style="width: 52px; height: 52px; border-radius: 16px; margin: 4px auto 12px;">
+                        <span class="material-symbols-outlined" style="font-size: 26px;">phonelink_erase</span>
+                    </div>
+                    <div class="title-medium" style="text-align: center;">Disable device</div>
+                    <div class="body-small text-muted" style="text-align: center; margin-bottom: 16px;">devices.disable event · 1h ago</div>
+                    <div class="paper">
+                        <div class="ln"><span>Actor</span><b>You (sys_admin)</b></div>
+                        <div class="ln"><span>Target user</span><b>David Mushi</b></div>
+                        <div class="ln"><span>Target device</span><b>Samsung Galaxy A15</b></div>
+                        <div class="ln"><span>Status before → after</span><b>active → disabled</b></div>
+                        <div class="ln"><span>Timestamp</span><b>11 Jul 2026, 16:04</b></div>
+                    </div>
+                    <div class="label-large" style="margin: 14px 0 6px; text-transform: none; letter-spacing: 0;">Support reason</div>
+                    <div class="md-card" style="padding: 12px 16px;">
+                        <span class="body-medium">"Lost phone reported by branch. Owner confirmed via call; disabling until replacement device is registered."</span>
+                    </div>
+                    <button class="md-btn md-btn-outline md-btn-block mt-auto">View linked audit event</button>
+                </div>
+            </div>
+            <div class="label"><b>Support Ticket Detail</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>support_reason is the field that made this a "ticket"; the record itself is the same audit-event row shown in Audits</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA05: SYS ADMIN · USERS (SUPPORT) LIST - With Nav
+        Endpoint: GET /system/support/users. Filters: role, status,
+        branch_id, region_id, must_change_pin, disabled, search.
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">menu</span></button>
+                    <div class="activity-title">Users</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">person_add</span></button>
+                </div>
+                <div class="screen">
+                    <div class="md-field" style="margin-bottom: 10px;">
+                        <span class="material-symbols-outlined field-icon" style="left: 12px; right: auto;">search</span>
+                        <input class="md-input" style="padding-left: 38px;" placeholder="Search name or phone" />
+                    </div>
+                    <div style="display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto;">
+                        <span class="md-chip primary"><i></i>All 214</span>
+                        <span class="md-chip warning"><i></i>Must change PIN 9</span>
+                        <span class="md-chip error"><i></i>Disabled 3</span>
+                        <span class="md-chip"><i></i>fo</span>
+                        <span class="md-chip"><i></i>bm</span>
+                    </div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-row">
+                                <div class="icon primary"><span class="material-symbols-outlined">person</span></div>
+                                <div class="text"><b>Neema Kessy</b><span>fo · Ilala Branch · Active</span></div>
+                                <span class="md-chip warning" style="font-size:9px;"><i></i>PIN</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon secondary"><span class="material-symbols-outlined">person</span></div>
+                                <div class="text"><b>David Mushi</b><span>bm · Kariakoo Branch · Active</span></div>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon error"><span class="material-symbols-outlined">person_off</span></div>
+                                <div class="text"><b>Halima Said</b><span>fo · Ubungo Branch · Disabled</span></div>
+                                <span class="md-chip error" style="font-size:9px;"><i></i>Disabled</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon tertiary"><span class="material-symbols-outlined">person</span></div>
+                                <div class="text"><b>Juma Ally</b><span>rm · Coastal Region · Active</span></div>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon" style="background: #E4E9F0; color: #3B4A61;"><span class="material-symbols-outlined">shield_person</span></div>
+                                <div class="text"><b>Asha Mteja</b><span>sys_admin · Support · Active</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Dashboard</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">group</span><span class="lb">Users</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">devices</span><span class="lb">Devices</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">fact_check</span><span class="lb">Audits</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Sys Admin · Users (Support)</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>GET /system/support/users — sys_admin sees every role/branch/region, unlike bm/rm's scoped GET /users</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA06: SYS ADMIN · USER DETAIL (SUPPORT VIEW) - No Nav
+        ============================================================ -->
+        <div class="screen-wrapper no-nav" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">User Detail</div>
+                </div>
+                <div class="screen">
+                    <div style="display:flex; align-items:center; gap:12px; margin-bottom: 14px;">
+                        <div class="icon primary" style="width:52px; height:52px; border-radius:16px;"><span class="material-symbols-outlined" style="font-size:26px;">person</span></div>
+                        <div>
+                            <div class="title-medium" style="margin:0;">Neema Kessy</div>
+                            <div class="body-small text-muted">0788 222 111 · fo · Ilala Branch</div>
+                        </div>
+                    </div>
+                    <div class="md-row">
+                        <div class="icon warning"><span class="material-symbols-outlined">lock_reset</span></div>
+                        <div class="text"><b>must_change_pin</b><span>true — pending since 9 days</span></div>
+                        <span class="md-chip warning"><i></i>Flagged</span>
+                    </div>
+                    <div class="md-row">
+                        <div class="icon success"><span class="material-symbols-outlined">toggle_on</span></div>
+                        <div class="text"><b>Account status</b><span>active</span></div>
+                    </div>
+                    <div class="md-row">
+                        <div class="icon tertiary"><span class="material-symbols-outlined">phone_iphone</span></div>
+                        <div class="text"><b>Registered devices</b><span>1 active device</span></div>
+                        <span class="trail tertiary">View</span>
+                    </div>
+                    <div class="label-large" style="margin: 16px 0 8px; text-transform: none; letter-spacing: 0;">Support actions</div>
+                    <button class="md-btn md-btn-outline md-btn-block"><span class="material-symbols-outlined" style="font-size:16px;">lock_reset</span> Reset PIN</button>
+                    <button class="md-btn md-btn-outline md-btn-block mt-1" style="border-color: var(--md-error); color: var(--md-error);"><span class="material-symbols-outlined" style="font-size:16px;">logout</span> Force logout</button>
+                    <button class="md-btn md-btn-outline md-btn-block mt-1" style="border-color: var(--md-error); color: var(--md-error);"><span class="material-symbols-outlined" style="font-size:16px;">person_off</span> Disable account</button>
+                </div>
+            </div>
+            <div class="label"><b>User Detail (Support)</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>every action below requires support_reason (§5.5) and opens its own confirm screen</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA07: SYS ADMIN · CREATE FALLBACK / SUPPORT USER - No Nav
+        Endpoint: POST /users. sys_admin requests must include support_reason
+        (unlike bm/rm/ceo, who don't need one). Creation hierarchy: sys_admin
+        may create ANY role.
+        ============================================================ -->
+        <div class="screen-wrapper no-nav" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">close</span></button>
+                    <div class="activity-title">Create Support User</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">save</span></button>
+                </div>
+                <div class="screen">
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-field">
+                                <label>Full name</label>
+                                <input class="md-input" placeholder="Full name" />
+                            </div>
+                            <div class="md-field">
+                                <label>Phone number</label>
+                                <input class="md-input" inputmode="tel" placeholder="07XX XXX XXX" />
+                            </div>
+                            <div class="md-field">
+                                <label>Role</label>
+                                <div class="val placeholder">Select role — any (fo, bm, rm, ceo, auditor, sys_admin)</div>
+                                <span class="material-symbols-outlined field-icon">expand_more</span>
+                            </div>
+                            <div class="md-field">
+                                <label>Branch (if applicable)</label>
+                                <div class="val placeholder">Select branch</div>
+                                <span class="material-symbols-outlined field-icon">expand_more</span>
+                            </div>
+                            <div class="md-field">
+                                <label>Temporary PIN</label>
+                                <input class="md-input" inputmode="numeric" placeholder="6-digit temporary PIN" />
+                            </div>
+                            <div class="md-field">
+                                <label>Support reason (required)</label>
+                                <input class="md-input" placeholder="e.g. Initial support setup." />
+                            </div>
+                            <div class="md-card filled" style="padding: 12px 16px; border: none;">
+                                <div style="display: flex; align-items: flex-start; gap: 8px;">
+                                    <span class="material-symbols-outlined" style="color: var(--md-tertiary); font-size: 18px;">info</span>
+                                    <span class="body-small text-muted">This user will be created with must_change_pin = true and must change their PIN on first login.</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block">Create user</button>
+                </div>
+            </div>
+            <div class="label"><b>Create Support User</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>POST /users with support_reason; only sys_admin can pick any role — bm/rm/ceo are limited by the §18.2 creation hierarchy</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA08: SYS ADMIN · RESET PIN (SUPPORT) - No Nav
+        ============================================================ -->
+        <div class="screen-wrapper no-nav" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">close</span></button>
+                    <div class="activity-title">Reset PIN</div>
+                </div>
+                <div class="screen">
+                    <div class="md-row" style="margin-bottom: 16px;">
+                        <div class="icon primary"><span class="material-symbols-outlined">person</span></div>
+                        <div class="text"><b>Neema Kessy</b><span>fo · Ilala Branch</span></div>
+                    </div>
+                    <div class="md-field">
+                        <label>New temporary PIN</label>
+                        <input class="md-input" inputmode="numeric" placeholder="6-digit temporary PIN" />
+                    </div>
+                    <div class="md-field">
+                        <label>Support reason (required)</label>
+                        <input class="md-input" placeholder="e.g. User forgot PIN, identity verified." />
+                    </div>
+                    <div class="md-card filled" style="padding: 12px 16px; border: none;">
+                        <div style="display: flex; align-items: flex-start; gap: 8px;">
+                            <span class="material-symbols-outlined" style="color: var(--md-warning-text); font-size: 18px;">warning</span>
+                            <span class="body-small text-muted">The user will be required to change this PIN on next login.</span>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block mt-auto">Reset PIN</button>
+                </div>
+            </div>
+            <div class="label"><b>Reset PIN (Support)</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>POST /users/{id}/reset-pin — support_reason is mandatory for sys_admin actors (§5.5, §18.3)</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA09: SYS ADMIN · FORCE LOGOUT CONFIRMATION - No Nav
+        ============================================================ -->
+        <div class="screen-wrapper no-nav" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">close</span></button>
+                    <div class="activity-title">Force Logout</div>
+                </div>
+                <div class="screen">
+                    <div style="text-align: center; padding: 8px 0 16px;">
+                        <div style="width: 64px; height: 64px; border-radius: 50%; background: var(--md-error-container); display: flex; align-items: center; justify-content: center; margin: 0 auto 14px;">
+                            <span class="material-symbols-outlined" style="font-size: 30px; color: var(--md-error);">logout</span>
+                        </div>
+                        <div class="title-medium">Force logout Halima Said?</div>
+                        <div class="body-small text-muted" style="max-width: 260px; margin: 6px auto 0;">This immediately revokes her refresh tokens and deletes her access tokens. She will be signed out on every device.</div>
+                    </div>
+                    <div class="md-field">
+                        <label>Support reason (required)</label>
+                        <input class="md-input" placeholder="e.g. Compromised credentials reported." />
+                    </div>
+                    <button class="md-btn md-btn-block" style="background: var(--md-error); color: white; margin-top: auto;">Force logout</button>
+                    <button class="md-btn md-btn-text md-btn-block mt-1">Cancel</button>
+                </div>
+            </div>
+            <div class="label"><b>Force Logout Confirmation</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>POST /users/{id}/force-logout — destructive-action styling per ui-navigation-rules, support_reason required</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA10: SYS ADMIN · DEVICES (SUPPORT) LIST - With Nav
+        Endpoint: GET /system/support/devices. Filters: status, platform,
+        user_id, stale_days, search.
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">menu</span></button>
+                    <div class="activity-title">Devices</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">filter_list</span></button>
+                </div>
+                <div class="screen">
+                    <div style="display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto;">
+                        <span class="md-chip primary"><i></i>All 193</span>
+                        <span class="md-chip"><i></i>Active 187</span>
+                        <span class="md-chip error"><i></i>Disabled 6</span>
+                        <span class="md-chip warning"><i></i>Stale &gt;30d 11</span>
+                    </div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-row">
+                                <div class="icon primary"><span class="material-symbols-outlined">smartphone</span></div>
+                                <div class="text"><b>Samsung Galaxy A15</b><span>Neema Kessy · Android 15 · last seen 4m ago</span></div>
+                                <span class="md-chip success" style="font-size:9px;"><i></i>Active</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon error"><span class="material-symbols-outlined">phonelink_erase</span></div>
+                                <div class="text"><b>Samsung Galaxy A15</b><span>David Mushi · Android 14 · disabled 1h ago</span></div>
+                                <span class="md-chip error" style="font-size:9px;"><i></i>Disabled</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon warning"><span class="material-symbols-outlined">smartphone</span></div>
+                                <div class="text"><b>Xiaomi Redmi 12</b><span>Juma Ally · Android 13 · last seen 34 days ago</span></div>
+                                <span class="md-chip warning" style="font-size:9px;"><i></i>Stale</span>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon primary"><span class="material-symbols-outlined">smartphone</span></div>
+                                <div class="text"><b>Tecno Spark 20</b><span>Asha Mteja · Android 14 · last seen 1m ago</span></div>
+                                <span class="md-chip success" style="font-size:9px;"><i></i>Active</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Dashboard</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">group</span><span class="lb">Users</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">devices</span><span class="lb">Devices</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">fact_check</span><span class="lb">Audits</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Sys Admin · Devices (Support)</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>GET /system/support/devices — richer support filters (platform, stale_days) than the general GET /devices route</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA11: SYS ADMIN · DEVICE DETAIL (SUPPORT VIEW) - No Nav
+        ============================================================ -->
+        <div class="screen-wrapper no-nav" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">Device Detail</div>
+                </div>
+                <div class="screen">
+                    <div style="text-align: center; padding: 10px 0 16px;">
+                        <span class="material-symbols-outlined" style="font-size: 44px; color: var(--md-primary);">smartphone</span>
+                        <div class="title-medium" style="margin-top: 8px;">Samsung Galaxy A15</div>
+                        <div class="body-small text-muted">Owned by Neema Kessy (fo)</div>
+                    </div>
+                    <div class="paper">
+                        <div class="ln"><span>Platform</span><b>Android 15</b></div>
+                        <div class="ln"><span>App version</span><b>1.4.2</b></div>
+                        <div class="ln"><span>Status</span><b class="text-success">Active</b></div>
+                        <div class="ln"><span>Registered</span><b>3 Feb 2026</b></div>
+                        <div class="ln"><span>Last seen</span><b>4 minutes ago</b></div>
+                    </div>
+                    <button class="md-btn md-btn-outline md-btn-block mt-auto" style="border-color: var(--md-error); color: var(--md-error);"><span class="material-symbols-outlined" style="font-size:16px;">phonelink_erase</span> Disable device</button>
+                </div>
+            </div>
+            <div class="label"><b>Device Detail (Support)</b> <span class="badge badge-sysadmin">SYS ADMIN</span></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA12: SYS ADMIN · DISABLE DEVICE CONFIRMATION - No Nav
+        ============================================================ -->
+        <div class="screen-wrapper no-nav" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">close</span></button>
+                    <div class="activity-title">Disable Device</div>
+                </div>
+                <div class="screen">
+                    <div style="text-align: center; padding: 8px 0 16px;">
+                        <div style="width: 64px; height: 64px; border-radius: 50%; background: var(--md-error-container); display: flex; align-items: center; justify-content: center; margin: 0 auto 14px;">
+                            <span class="material-symbols-outlined" style="font-size: 30px; color: var(--md-error);">phonelink_erase</span>
+                        </div>
+                        <div class="title-medium">Disable this device?</div>
+                        <div class="body-small text-muted" style="max-width: 260px; margin: 6px auto 0;">It won't be able to login, refresh, or re-register until re-enabled. Refresh tokens for this device are revoked immediately.</div>
+                    </div>
+                    <div class="md-field">
+                        <label>Support reason (required)</label>
+                        <input class="md-input" placeholder="e.g. Lost phone reported by branch." />
+                    </div>
+                    <button class="md-btn md-btn-block" style="background: var(--md-error); color: white; margin-top: auto;">Disable device</button>
+                    <button class="md-btn md-btn-text md-btn-block mt-1">Cancel</button>
+                </div>
+            </div>
+            <div class="label"><b>Disable Device Confirmation</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>POST /devices/{id}/disable — support_reason required only when actor is sys_admin (§6.3)</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA13: SYS ADMIN · AUDITS (SUPPORT) LIST - With Nav
+        Endpoint: GET /system/support/audit-events — NOT the general
+        GET /audit-logs route, which sys_admin cannot use (§17.4 lists
+        only bm, rm, ceo, auditor).
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">menu</span></button>
+                    <div class="activity-title">Audits</div>
+                    <button class="action-btn"><span class="material-symbols-outlined">filter_list</span></button>
+                </div>
+                <div class="screen">
+                    <div style="display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto;">
+                        <span class="md-chip primary"><i></i>All events</span>
+                        <span class="md-chip"><i></i>Support actions</span>
+                        <span class="md-chip"><i></i>Today</span>
+                        <span class="md-chip"><i></i>This week</span>
+                    </div>
+                    <div class="scroll-area">
+                        <div class="scroll-area-inner">
+                            <div class="md-row">
+                                <div class="icon error"><span class="material-symbols-outlined">phonelink_erase</span></div>
+                                <div class="text"><b>devices.disabled</b><span>You → David Mushi's device · 1h ago</span></div>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon tertiary"><span class="material-symbols-outlined">lock_reset</span></div>
+                                <div class="text"><b>users.pin_reset</b><span>You → Neema Kessy · 12m ago</span></div>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon primary"><span class="material-symbols-outlined">person_add</span></div>
+                                <div class="text"><b>users.created</b><span>You → Juma Ally (fo) · Yesterday</span></div>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon secondary"><span class="material-symbols-outlined">login</span></div>
+                                <div class="text"><b>auth.login</b><span>Halima Said · Ubungo Branch · Yesterday</span></div>
+                            </div>
+                            <div class="md-row">
+                                <div class="icon error"><span class="material-symbols-outlined">logout</span></div>
+                                <div class="text"><b>users.force_logout</b><span>You → Halima Said · 3h ago</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Dashboard</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">group</span><span class="lb">Users</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">devices</span><span class="lb">Devices</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">fact_check</span><span class="lb">Audits</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Sys Admin · Audits (Support)</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>GET /system/support/audit-events — the general GET /audit-logs route is roles bm/rm/ceo/auditor only, sys_admin is not on that list</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA14: SYS ADMIN · AUDIT EVENT DETAIL - No Nav
+        ============================================================ -->
+        <div class="screen-wrapper no-nav" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">Audit Event</div>
+                </div>
+                <div class="screen">
+                    <div class="paper">
+                        <div class="ln"><span>Event</span><b>users.pin_reset</b></div>
+                        <div class="ln"><span>Actor</span><b>Asha Mteja (sys_admin)</b></div>
+                        <div class="ln"><span>Target</span><b>Neema Kessy (fo)</b></div>
+                        <div class="ln"><span>Branch / Region</span><b>Ilala · Dar es Salaam</b></div>
+                        <div class="ln"><span>Timestamp</span><b>11 Jul 2026, 16:16</b></div>
+                        <div class="ln"><span>auditable_type</span><b>User</b></div>
+                    </div>
+                    <div class="label-large" style="margin: 14px 0 6px; text-transform: none; letter-spacing: 0;">Support reason</div>
+                    <div class="md-card" style="padding: 12px 16px;">
+                        <span class="body-medium">"User forgot PIN and identity was verified."</span>
+                    </div>
+                    <button class="md-btn md-btn-outline md-btn-block mt-auto">Open user detail</button>
+                </div>
+            </div>
+            <div class="label"><b>Audit Event Detail</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>GET /system/support/audit-events/{id}-equivalent row; same record backs the Support Ticket Detail screen when support_reason is present</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA15: SYS ADMIN · PROFILE (Account, Settings) - With Nav
+        Endpoint: GET /auth/me. must_change_pin still applies to sys_admin
+        (§5.4 applies "regardless of role").
+        ============================================================ -->
+        <div class="screen-wrapper" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">menu</span></button>
+                    <div class="activity-title">Profile</div>
+                </div>
+                <div class="screen">
+                    <div style="display:flex; flex-direction: column; align-items:center; margin-bottom: 18px;">
+                        <div style="width:72px; height:72px; border-radius:50%; background:#E4E9F0; display:flex; align-items:center; justify-content:center; margin-bottom:10px;">
+                            <span class="material-symbols-outlined" style="font-size:34px; color:#3B4A61;">shield_person</span>
+                        </div>
+                        <div class="title-medium" style="margin:0;">Asha Mteja</div>
+                        <div class="role-chip" style="background: #E4E9F0; color: #3B4A61; margin-top: 6px;"><i style="background: #3B4A61;"></i>System Admin · Support</div>
+                    </div>
+                    <div class="paper" style="margin-bottom: 16px;">
+                        <div class="ln"><span>Phone</span><b>0713 000 555</b></div>
+                        <div class="ln"><span>Branch / Region</span><b>Not applicable</b></div>
+                        <div class="ln"><span>Status</span><b class="text-success">Active</b></div>
+                    </div>
+                    <div class="label-large" style="margin-bottom: 8px; text-transform: none; letter-spacing: 0;">Account</div>
+                    <div class="md-row">
+                        <div class="icon primary"><span class="material-symbols-outlined">lock_reset</span></div>
+                        <div class="text"><b>Change PIN</b><span>Update your own login PIN</span></div>
+                        <span class="material-symbols-outlined" style="color: var(--md-on-surface-variant);">chevron_right</span>
+                    </div>
+                    <div class="md-row">
+                        <div class="icon secondary"><span class="material-symbols-outlined">notifications</span></div>
+                        <div class="text"><b>Notification settings</b><span>Choose which alerts you receive</span></div>
+                        <span class="material-symbols-outlined" style="color: var(--md-on-surface-variant);">chevron_right</span>
+                    </div>
+                    <div class="md-row">
+                        <div class="icon tertiary"><span class="material-symbols-outlined">devices</span></div>
+                        <div class="text"><b>My devices</b><span>1 device registered to your account</span></div>
+                        <span class="material-symbols-outlined" style="color: var(--md-on-surface-variant);">chevron_right</span>
+                    </div>
+                    <div class="label-large" style="margin: 16px 0 8px; text-transform: none; letter-spacing: 0;">Support &amp; about</div>
+                    <div class="md-row">
+                        <div class="icon" style="background: var(--md-surface-container-high); color: var(--md-on-surface-variant);"><span class="material-symbols-outlined">info</span></div>
+                        <div class="text"><b>App version</b><span>1.4.2 (build 214)</span></div>
+                    </div>
+                    <button class="md-btn md-btn-outline md-btn-block mt-auto" style="border-color: var(--md-error); color: var(--md-error);">Log out</button>
+                </div>
+                <div class="navbar">
+                    <button class="item"><span class="ic material-symbols-outlined">dashboard</span><span class="lb">Dashboard</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">group</span><span class="lb">Users</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">devices</span><span class="lb">Devices</span></button>
+                    <button class="item"><span class="ic material-symbols-outlined">fact_check</span><span class="lb">Audits</span></button>
+                    <button class="item active"><span class="ic material-symbols-outlined">account_circle</span><span class="lb">Profile</span></button>
+                </div>
+            </div>
+            <div class="label"><b>Sys Admin · Profile</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>GET /auth/me — no branch/region for this role; business-only sections (targets, cash, reports) correctly absent</i></div>
+        </div>
+
+        <!-- ============================================================
+        SCREEN SA16: SYS ADMIN · CHANGE OWN PIN - No Nav
+        ============================================================ -->
+        <div class="screen-wrapper no-nav" data-role="sysadmin">
+            <div class="phone">
+                <div class="phone-notch">
+                    <span class="status-left">9:41</span>
+                    <div class="notch-center">
+                        <div class="camera"></div>
+                        <div class="speaker"></div>
+                    </div>
+                    <div class="status-right"><i></i><i></i><i></i></div>
+                </div>
+                <div class="appbar">
+                    <button class="menu-btn"><span class="material-symbols-outlined">arrow_back</span></button>
+                    <div class="activity-title">Change PIN</div>
+                </div>
+                <div class="screen">
+                    <div class="md-field">
+                        <label>Current PIN</label>
+                        <input class="md-input" inputmode="numeric" type="password" placeholder="••••••" />
+                    </div>
+                    <div class="md-field">
+                        <label>New PIN</label>
+                        <input class="md-input" inputmode="numeric" type="password" placeholder="4–6 digits" />
+                    </div>
+                    <div class="md-field">
+                        <label>Confirm new PIN</label>
+                        <input class="md-input" inputmode="numeric" type="password" placeholder="4–6 digits" />
+                    </div>
+                    <div class="md-card filled" style="padding: 12px 16px; border: none;">
+                        <div style="display: flex; align-items: flex-start; gap: 8px;">
+                            <span class="material-symbols-outlined" style="color: var(--md-warning-text); font-size: 18px;">warning</span>
+                            <span class="body-small text-muted">Changing your PIN revokes your existing refresh tokens — you'll need to log back in on other devices.</span>
+                        </div>
+                    </div>
+                    <button class="md-btn md-btn-filled md-btn-block mt-auto">Update PIN</button>
+                </div>
+            </div>
+            <div class="label"><b>Change PIN</b> <span class="badge badge-sysadmin">SYS ADMIN</span> — <i>POST /auth/change-pin — same endpoint every role uses (§4.5); clears must_change_pin and revokes refresh tokens</i></div>
+        </div>
+
     </div>
 
     <!-- ============================================================
@@ -4390,8 +6293,8 @@
     ============================================================ -->
     <footer class="footer-credit">
         CreditOps — Material 3 UI with Fixed Navigation<br />
-        57 Screens · All Roles (FO, BM, RM, CEO, AUD) + 19 System &amp; Edge-Case States<br />
-        API Coverage: Auth · Customers · Loans · Repayments · Field Visits · Evidence · Cash · Audit · Sync · Devices · Reports · Complaints · Settings
+        87 Screens · All Roles (FO, BM, RM, CEO, AUD, SYS ADMIN) + 19 System &amp; Edge-Case States<br />
+        API Coverage: Auth · Customers · Customer Onboarding (KYC) · Loans · Repayments · Field Visits · Evidence · Cash · Audit · Sync · Devices · Reports · Complaints · Settings · Sysadmin Support Portal
     </footer>
 
     <!-- ============================================================
@@ -4449,7 +6352,7 @@
         }
 
         console.log('📱 CreditOps — Material 3 UI with Fixed Navigation loaded');
-        console.log('📊 38 screens · Complete API coverage');
+        console.log('📊 87 screens · Complete API coverage incl. Sprint 14 Onboarding + Sysadmin Support Portal');
     </script>
 </body>
 </html>
