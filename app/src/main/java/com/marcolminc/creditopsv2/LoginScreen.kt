@@ -153,7 +153,7 @@ fun LoginScreen(
                                 value = phoneNumber,
                                 onValueChange = { phoneNumber = it },
                                 placeholder = "07XX XXX XXX",
-                                label = "PHONE NUMBER",
+                                label = "Phone number",
                                 keyboardType = KeyboardType.Phone,
                                 imeAction = ImeAction.Next
                             )
@@ -162,7 +162,7 @@ fun LoginScreen(
                                 value = pin,
                                 onValueChange = { pin = it },
                                 placeholder = "••••••",
-                                label = "SECURITY PIN",
+                                label = "Security PIN",
                                 isPassword = true,
                                 keyboardType = KeyboardType.NumberPassword,
                                 imeAction = ImeAction.Done,

@@ -190,21 +190,21 @@ fun StatsSection(snapshot: DashboardSnapshot) {
         StatCircle(
             progress = todayAchievement / 100.0,
             valueText = "${todayAchievement.toInt()}%",
-            label = "TODAY",
+            label = "Today",
             supportingText = "Collected",
             color = MaterialTheme.colorScheme.primary
         )
         StatCircle(
             progress = portfolioAchievement / 100.0,
             valueText = if (portfolioTarget?.unit == "amount") formatShortMoney(portfolioActual) else portfolioActual.toInt().toString(),
-            label = portfolioLabel,
+            label = portfolioLabel.lowercase().replaceFirstChar { it.uppercase() },
             supportingText = "Target",
             color = if (isDark) DarkSuccess else LightSuccess
         )
         StatCircle(
             progress = arrearsAchievement / 100.0,
             valueText = "${formatPercent(arrearsActual)}%",
-            label = "ARREARS ↓",
+            label = "Arrears ↓",
             supportingText = "Lower better",
             color = arrearsColor
         )

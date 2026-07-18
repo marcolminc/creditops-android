@@ -145,8 +145,9 @@ fun ForceChangePinScreen(
                 )
 
                 if (response.isSuccessful) {
-                    val updated = user.copy(mustChangePin = false)
+                    val updated = user.copy(mustChangePin = false, securityQuestionsSet = true)
                     sessionManager.saveUser(updated)
+                    RecoverySetupState.markCompleted(context, user.id)
                     onPinChanged(updated)
                 } else {
                     error = response.errorBody()?.string()?.takeIf { it.isNotBlank() }
@@ -218,7 +219,7 @@ fun ForceChangePinScreen(
                                 value = currentPin,
                                 onValueChange = { currentPin = it.filter(Char::isDigit).take(6) },
                                 placeholder = "Temporary PIN",
-                                label = "CURRENT PIN",
+                                label = "Current PIN",
                                 isPassword = true,
                                 keyboardType = KeyboardType.NumberPassword,
                                 imeAction = ImeAction.Next
@@ -228,7 +229,7 @@ fun ForceChangePinScreen(
                                 value = newPin,
                                 onValueChange = { newPin = it.filter(Char::isDigit).take(6) },
                                 placeholder = "New 6-digit PIN",
-                                label = "NEW PIN",
+                                label = "New PIN",
                                 isPassword = true,
                                 keyboardType = KeyboardType.NumberPassword,
                                 imeAction = ImeAction.Next
@@ -238,7 +239,7 @@ fun ForceChangePinScreen(
                                 value = confirmPin,
                                 onValueChange = { confirmPin = it.filter(Char::isDigit).take(6) },
                                 placeholder = "Confirm new PIN",
-                                label = "CONFIRM PIN",
+                                label = "Confirm PIN",
                                 isPassword = true,
                                 keyboardType = KeyboardType.NumberPassword,
                                 imeAction = ImeAction.Done,

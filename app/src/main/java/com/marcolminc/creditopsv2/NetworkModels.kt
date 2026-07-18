@@ -38,6 +38,14 @@ data class User(
     @SerializedName("region_id") val regionId: Int?,
     val status: String,
     @SerializedName("must_change_pin") val mustChangePin: Boolean = false,
+    @SerializedName("officer_code") val officerCode: String? = null,
+    @SerializedName("profile_photo_url") val profilePhotoUrl: String? = null,
+    @SerializedName("avatar_url") val avatarUrl: String? = null,
+    @SerializedName("branch_name") val branchName: String? = null,
+    @SerializedName("branch_code") val branchCode: String? = null,
+    @SerializedName("region_name") val regionName: String? = null,
+    @SerializedName("region_code") val regionCode: String? = null,
+    @SerializedName("security_questions_set") val securityQuestionsSet: Boolean = false,
     val permissions: List<String> = emptyList()
 )
 
@@ -511,3 +519,4 @@ fun hasMoreLaravelPages(payload: JsonElement?): Boolean {
     }
     return false
 }
+

@@ -1,4 +1,16 @@
-package com.marcolminc.creditopsv2
+﻿package com.marcolminc.creditopsv2
+import java.util.Locale
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.Image
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.net.Uri
+import android.graphics.BitmapFactory
+import android.content.Intent
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -267,7 +279,7 @@ fun ResetPasswordScreen(onBack: () -> Unit) {
                             value = phoneNumber,
                             onValueChange = { phoneNumber = it.filter(Char::isDigit).take(10) },
                             placeholder = "0712 345 678",
-                            label = "PHONE NUMBER",
+                            label = "Phone number",
                             keyboardType = KeyboardType.Phone,
                             imeAction = ImeAction.Done,
                             onDone = { startRecovery() }
@@ -301,7 +313,7 @@ fun ResetPasswordScreen(onBack: () -> Unit) {
                                     }
                                 },
                                 placeholder = "Your answer",
-                                label = "ANSWER",
+                                label = "Answer",
                                 keyboardType = KeyboardType.Text,
                                 imeAction = if (index == questions.lastIndex) ImeAction.Done else ImeAction.Next,
                                 onDone = { if (index == questions.lastIndex) verifyAnswers() }
@@ -320,7 +332,7 @@ fun ResetPasswordScreen(onBack: () -> Unit) {
                             value = newPin,
                             onValueChange = { newPin = it.filter(Char::isDigit).take(6) },
                             placeholder = "New 6-digit PIN",
-                            label = "NEW PIN",
+                            label = "New PIN",
                             isPassword = true,
                             keyboardType = KeyboardType.NumberPassword,
                             imeAction = ImeAction.Next
@@ -329,7 +341,7 @@ fun ResetPasswordScreen(onBack: () -> Unit) {
                             value = confirmPin,
                             onValueChange = { confirmPin = it.filter(Char::isDigit).take(6) },
                             placeholder = "Confirm new PIN",
-                            label = "CONFIRM PIN",
+                            label = "Confirm PIN",
                             isPassword = true,
                             keyboardType = KeyboardType.NumberPassword,
                             imeAction = ImeAction.Done,
@@ -461,7 +473,7 @@ fun FeedbackScreen(onBack: () -> Unit) {
         }
 
         Spacer(modifier = Modifier.height(24.dp))
-        ModernInput(feedbackMsg, { feedbackMsg = it }, "Tell us what you like or what could be better...", "FEEDBACK MESSAGE")
+        ModernInput(feedbackMsg, { feedbackMsg = it }, "Tell us what you like or what could be better...", "Feedback message")
 
         Spacer(modifier = Modifier.height(32.dp))
         Text("Share the experience", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
@@ -503,11 +515,11 @@ fun ComplaintsScreen(onBack: () -> Unit) {
         Text("Our tech team will look into this immediately.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
 
         Spacer(modifier = Modifier.height(24.dp))
-        ModernInput(subject, { subject = it }, "e.g., Login issue, Payment not sync", "SUBJECT")
+        ModernInput(subject, { subject = it }, "e.g., Login issue, Payment not sync", "Subject")
         Spacer(modifier = Modifier.height(24.dp))
         
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("DETAILED MESSAGE", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text("Detailed message", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             OutlinedTextField(
                 value = message,
                 onValueChange = { message = it },
@@ -618,53 +630,435 @@ fun HelpTopicItem(title: String, subtitle: String) {
 
 @Composable
 fun ProfileScreen(user: User, onLogout: () -> Unit, onNavigateTo: (Screen) -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp)
-            .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(modifier = Modifier.size(100.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
-            Text(user.name.take(1), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(user.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-        Text("OFFICER CODE: CS-${user.id.toString().padStart(4, '0')} • ${user.role.uppercase()}", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+    val context = LocalContext.current
+    val sessionManager = remember { SessionManager(context) }
+    val prefs = remember { context.getSharedPreferences("creditops_profile", android.content.Context.MODE_PRIVATE) }
+    val isDark = isSystemInDarkTheme()
 
-        Spacer(modifier = Modifier.height(32.dp))
-        
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
+    var showChangePinDialog by remember { mutableStateOf(false) }
+    var profilePhotoUriValue by remember(user.id) {
+        mutableStateOf(prefs.getString("profile_photo_uri_${user.id}", null))
+    }
+
+    val profilePhotoUri = profilePhotoUriValue?.let { runCatching { Uri.parse(it) }.getOrNull() }
+    val profileBitmap = remember(profilePhotoUriValue) {
+        profilePhotoUri?.let { uri ->
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+            }.getOrNull()
+        }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            prefs.edit().putString("profile_photo_uri_${user.id}", uri.toString()).apply()
+            profilePhotoUriValue = uri.toString()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .blur(if (showChangePinDialog) 2.dp else 0.dp)
+                .padding(24.dp)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                ProfileOption(Icons.Default.Lock, "Security & PIN Reset", "Manage encrypted access") { onNavigateTo(Screen.ResetPassword) }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                ProfileOption(Icons.Default.PhoneIphone, "Device Binding", "Update registered IMEI/Number") { }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                ProfileOption(Icons.Default.Badge, "Achievement Badges", "View performance milestones") { }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                ProfileOption(Icons.Default.Settings, "System Preferences", "Biometrics and Notifications") { }
+            Surface(
+                modifier = Modifier.size(112.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                border = androidx.compose.foundation.BorderStroke(
+                    2.dp,
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                )
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (profileBitmap != null) {
+                        Image(
+                            bitmap = profileBitmap.asImageBitmap(),
+                            contentDescription = "Profile picture",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(54.dp)
+                        )
+                    }
+                }
+            }
+
+            TextButton(onClick = { photoPicker.launch(arrayOf("image/*")) }) {
+                Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (profilePhotoUriValue.isNullOrBlank()) "Add profile picture" else "Change profile picture")
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = user.name,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = user.phone,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "Officer code: ${profileOfficerCode(user)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+            )
+            Text(
+                text = "Role: ${user.role.lowercase(Locale.ROOT)}, ${profileRoleLabel(user.role)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+            )
+            Text(
+                text = "Office: ${profileOfficeLabel(user)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+            )
+
+            Spacer(modifier = Modifier.height(28.dp))
+
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    ProfileOption(
+                        Icons.Default.LockReset,
+                        "Change PIN",
+                        "Update your private access PIN"
+                    ) { showChangePinDialog = true }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+
+                    ProfileOption(
+                        Icons.Default.PhoneIphone,
+                        "Device Binding",
+                        "Review this phone and registered device status"
+                    ) { }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+
+                    ProfileOption(
+                        Icons.Default.Badge,
+                        "Achievement Badges",
+                        "View performance milestones"
+                    ) { }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+
+                    ProfileOption(
+                        Icons.Default.Settings,
+                        "System Preferences",
+                        "Biometrics and notifications"
+                    ) { }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Button(
+                onClick = onLogout,
+                modifier = Modifier.fillMaxWidth().height(60.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828)),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(Icons.Default.Logout, null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Logout", fontWeight = FontWeight.Bold)
             }
         }
-        
-        Spacer(modifier = Modifier.height(32.dp))
-        
-        Button(
-            onClick = onLogout,
-            modifier = Modifier.fillMaxWidth().height(60.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828)),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Icon(Icons.AutoMirrored.Filled.Logout, null)
-            Spacer(modifier = Modifier.width(12.dp))
-            Text("TERMINATE SESSION", fontWeight = FontWeight.Bold)
+
+        if (showChangePinDialog) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (isDark) {
+                            MaterialTheme.colorScheme.scrim.copy(alpha = 0.38f)
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                        }
+                    )
+                    .padding(20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                ProfileChangePinDialog(
+                    user = user,
+                    sessionManager = sessionManager,
+                    onDismiss = { showChangePinDialog = false }
+                )
+            }
         }
     }
 }
 
+@Composable
+private fun ProfileChangePinDialog(
+    user: User,
+    sessionManager: SessionManager,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
+    var currentPin by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var success by remember { mutableStateOf<String?>(null) }
+
+    fun validationError(): String? = when {
+        currentPin.length != 6 || currentPin.any { !it.isDigit() } -> "Enter your current 6-digit PIN."
+        newPin.length != 6 || newPin.any { !it.isDigit() } -> "New PIN must be exactly 6 digits."
+        confirmPin != newPin -> "Confirm PIN must match the new PIN."
+        currentPin == newPin -> "New PIN must be different from the current PIN."
+        else -> null
+    }
+
+    fun submit() {
+        val auth = sessionManager.getAuthHeader()
+        if (auth == null) {
+            error = "Session expired. Sign in again."
+            return
+        }
+
+        val validation = validationError()
+        if (validation != null) {
+            error = validation
+            return
+        }
+
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        loading = true
+        error = null
+        success = null
+
+        scope.launch {
+            try {
+                val response = NetworkClient.api.changeOwnPin(
+                    authorization = auth,
+                    request = ChangePinRequest(
+                        currentPin = currentPin,
+                        newPin = newPin,
+                        newPinConfirmation = confirmPin
+                    )
+                )
+
+                if (response.isSuccessful) {
+                    val updated = user.copy(mustChangePin = false)
+                    sessionManager.saveUser(updated)
+                    success = "PIN changed successfully."
+                    currentPin = ""
+                    newPin = ""
+                    confirmPin = ""
+                } else {
+                    error = response.errorBody()?.string()?.takeIf { it.isNotBlank() }
+                        ?: "Could not change PIN. Check your current PIN and try again."
+                }
+            } catch (e: Exception) {
+                error = "Could not change PIN: ${e.message ?: e::class.java.simpleName}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    OutlinedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.LockReset,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(32.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Change PIN",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Update your private 6-digit access PIN.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                    )
+                }
+                IconButton(onClick = onDismiss, enabled = !loading) {
+                    Icon(Icons.Default.Close, contentDescription = "Close")
+                }
+            }
+
+            ModernInput(
+                value = currentPin,
+                onValueChange = { currentPin = it.filter(Char::isDigit).take(6) },
+                placeholder = "Current PIN",
+                label = "CURRENT PIN",
+                isPassword = true,
+                keyboardType = KeyboardType.NumberPassword,
+                imeAction = ImeAction.Next,
+                onDone = { focusManager.clearFocus() }
+            )
+
+            ModernInput(
+                value = newPin,
+                onValueChange = { newPin = it.filter(Char::isDigit).take(6) },
+                placeholder = "New PIN",
+                label = "NEW PIN",
+                isPassword = true,
+                keyboardType = KeyboardType.NumberPassword,
+                imeAction = ImeAction.Next,
+                onDone = { focusManager.clearFocus() }
+            )
+
+            ModernInput(
+                value = confirmPin,
+                onValueChange = { confirmPin = it.filter(Char::isDigit).take(6) },
+                placeholder = "Confirm new PIN",
+                label = "CONFIRM PIN",
+                isPassword = true,
+                keyboardType = KeyboardType.NumberPassword,
+                imeAction = ImeAction.Done,
+                onDone = { submit() }
+            )
+
+            error?.let {
+                Text(
+                    text = it,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            success?.let {
+                Text(
+                    text = it,
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !loading,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = { submit() },
+                    enabled = !loading,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Text("Save PIN")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun profileRoleLabel(role: String): String = when (role) {
+    "fo" -> "Field Officer"
+    "bm" -> "Branch Manager"
+    "rm" -> "Regional Manager"
+    "ceo" -> "Chief Executive Officer"
+    "auditor" -> "Auditor"
+    "sys_admin" -> "System Administrator"
+    else -> role.replace('_', ' ').split(' ').joinToString(" ") { word ->
+        word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+    }
+}
+
+private fun profileOfficerCode(user: User): String {
+    return user.officerCode?.takeIf { it.isNotBlank() }
+        ?: "USR-${user.id.toString().padStart(4, '0')}"
+}
+
+private fun profileOfficeLabel(user: User): String {
+    val branchName = user.branchName?.takeIf { it.isNotBlank() }
+    val branchCode = user.branchCode?.takeIf { it.isNotBlank() }
+    val regionName = user.regionName?.takeIf { it.isNotBlank() }
+    val regionCode = user.regionCode?.takeIf { it.isNotBlank() }
+
+    return when {
+        branchName != null && branchCode != null -> "Branch: $branchName ($branchCode)"
+        branchName != null -> "Branch: $branchName"
+        user.branchId != null -> "Branch #${user.branchId}"
+        regionName != null && regionCode != null -> "Region: $regionName ($regionCode)"
+        regionName != null -> "Region: $regionName"
+        user.regionId != null -> "Region #${user.regionId}"
+        user.role == "ceo" -> "Head office Â· all branches"
+        user.role == "auditor" -> "Audit scope Â· all branches"
+        user.role == "sys_admin" -> "System support console"
+        else -> "Office not assigned"
+    }
+}
 @Composable
 fun ProfileOption(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
@@ -681,3 +1075,4 @@ fun ProfileOption(icon: ImageVector, title: String, subtitle: String, onClick: (
         }
     }
 }
+

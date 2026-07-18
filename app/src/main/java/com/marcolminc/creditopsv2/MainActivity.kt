@@ -54,6 +54,11 @@ class MainActivity : ComponentActivity() {
             var customersRefreshKey by remember { mutableIntStateOf(0) }
             var globalNetworkRetryKey by remember { mutableIntStateOf(0) }
             var showConnectionLostOverlay by remember { mutableStateOf(false) }
+            var recoveryReminderDismissedThisSession by remember { mutableStateOf(false) }
+
+            LaunchedEffect(loggedInUser?.id) {
+                recoveryReminderDismissedThisSession = false
+            }
             val context = LocalContext.current
             var connectionRetryInProgress by remember { mutableStateOf(false) }
             val connectionRetryScope = rememberCoroutineScope()
@@ -175,9 +180,8 @@ class MainActivity : ComponentActivity() {
 
             val homeScreenForUser: (User) -> Screen = { user ->
                 when (user.role) {
-                    "fo" -> Screen.Dashboard
                     "sys_admin" -> Screen.SysAdminDashboard
-                    else -> Screen.Landing
+                    else -> Screen.Dashboard
                 }
             }
 
@@ -478,14 +482,33 @@ class MainActivity : ComponentActivity() {
                         }
 
                                             }
+                    val recoveryReminderUser = loggedInUser
+                    if (
+                        recoveryReminderUser != null &&
+                        !showConnectionLostOverlay &&
+                        !recoveryReminderDismissedThisSession &&
+                        !recoveryReminderUser.mustChangePin &&
+                        !recoveryReminderUser.securityQuestionsSet &&
+                        currentScreen !in listOf(Screen.Splash, Screen.Login, Screen.ResetPassword, Screen.ForceChangePin) &&
+                        !RecoverySetupState.isCompleted(context, recoveryReminderUser.id)
+                    ) {
+                        RecoverySetupReminderDialog(
+                            user = recoveryReminderUser,
+                            onDismiss = { recoveryReminderDismissedThisSession = true },
+                            onCompleted = { updatedUser ->
+                                loggedInUser = updatedUser
+                                recoveryReminderDismissedThisSession = true
+                            }
+                        )
+                    }
 
                     if (showConnectionLostOverlay) {
-                            ConnectionLostOverlay(
-                                onRetry = checkConnectionNow,
-                                isChecking = connectionRetryInProgress,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        ConnectionLostOverlay(
+                            onRetry = checkConnectionNow,
+                            isChecking = connectionRetryInProgress,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     }
                 }
             }
@@ -579,11 +602,20 @@ class MainActivity : ComponentActivity() {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Role: ${if (user.role == "fo") "Field Officer" else "System Admin"}",
+                text = "Role: ${when (user.role) {
+                "fo" -> "Field Officer"
+                "bm" -> "Branch Manager"
+                "rm" -> "Regional Manager"
+                "ceo" -> "Chief Executive Officer"
+                "auditor" -> "Auditor"
+                "sys_admin" -> "System Administrator"
+                else -> user.role.replace("_", " ").replaceFirstChar { it.uppercase() }
+            }}",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
 }
+
 
