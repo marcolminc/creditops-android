@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -33,7 +34,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +81,7 @@ private data class EvidenceTarget(
     val type: String,
     val label: String,
     val guarantorPosition: Int? = null
-)
+) : java.io.Serializable
 
 private data class EvidenceStatus(
     val captured: Boolean = false,
@@ -273,8 +277,8 @@ fun CustomerOnboardingScreen(
     val evidenceStatuses = remember(localKey) { mutableStateMapOf<String, EvidenceStatus>() }
     var pendingLocationTarget by remember { mutableStateOf<LocationTarget?>(null) }
     var showLocationServicesOverlay by remember { mutableStateOf(false) }
-    var pendingEvidenceTarget by remember { mutableStateOf<EvidenceTarget?>(null) }
-    var pendingEvidenceUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingEvidenceTarget by rememberSaveable { mutableStateOf<EvidenceTarget?>(null) }
+    var pendingEvidenceUri by rememberSaveable { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -1114,7 +1118,7 @@ fun CustomerOnboardingScreen(
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val target = pendingEvidenceTarget
-        val uri = pendingEvidenceUri
+        val uri = pendingEvidenceUri?.let { Uri.parse(it) }
         pendingEvidenceTarget = null
         pendingEvidenceUri = null
         if (target == null || uri == null) return@rememberLauncherForActivityResult
@@ -1240,7 +1244,7 @@ fun CustomerOnboardingScreen(
             val target = pendingEvidenceTarget
             if (target != null) {
                 val uri = createEvidenceCaptureUri(target)
-                pendingEvidenceUri = uri
+                pendingEvidenceUri = uri.toString()
                 cameraLauncher.launch(uri)
             }
         } else {
@@ -1255,7 +1259,7 @@ fun CustomerOnboardingScreen(
         successMessage = null
         if (hasPermission(Manifest.permission.CAMERA)) {
             val uri = createEvidenceCaptureUri(target)
-            pendingEvidenceUri = uri
+            pendingEvidenceUri = uri.toString()
             cameraLauncher.launch(uri)
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -1852,6 +1856,35 @@ private fun EvidenceSection(
 }
 
 @Composable
+private fun EvidenceThumbnail(localUri: String?) {
+    if (localUri.isNullOrBlank()) return
+
+    val context = LocalContext.current
+    val bitmap = remember(localUri) {
+        runCatching {
+            context.contentResolver.openInputStream(Uri.parse(localUri))?.use { stream ->
+                BitmapFactory.decodeStream(
+                    stream,
+                    null,
+                    BitmapFactory.Options().apply { inSampleSize = 8 }
+                )
+            }
+        }.getOrNull()
+    }
+
+    bitmap?.let {
+        Image(
+            bitmap = it.asImageBitmap(),
+            contentDescription = "Captured evidence thumbnail",
+            modifier = Modifier
+                .size(width = 96.dp, height = 72.dp)
+                .clip(RoundedCornerShape(12.dp)),
+            contentScale = ContentScale.Crop
+        )
+    }
+}
+
+@Composable
 private fun EvidenceCaptureCard(target: EvidenceTarget, status: EvidenceStatus, onCapture: () -> Unit) {
     val uploaded = status.uploaded
     val captured = status.captured
@@ -1907,6 +1940,11 @@ private fun EvidenceCaptureCard(target: EvidenceTarget, status: EvidenceStatus, 
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
                 )
+                if (uploaded && !status.localUri.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    EvidenceThumbnail(status.localUri)
+                }
+
                 status.error?.takeIf { it.isNotBlank() }?.let { message ->
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
