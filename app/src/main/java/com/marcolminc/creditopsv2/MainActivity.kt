@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.marcolminc.creditopsv2.ui.theme.NeumorphTheme
+import androidx.compose.runtime.mutableIntStateOf
 
 enum class Screen {
     Splash, Login, ResetPassword, ForceChangePin,
@@ -35,10 +37,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            var isDarkTheme by remember { mutableStateOf(false) }
-            var currentScreen by remember { mutableStateOf(Screen.Splash) }
-            var lastMainScreen by remember { mutableStateOf(Screen.Dashboard) }
-            var loggedInUser by remember { mutableStateOf<User?>(null) }
+            val context = LocalContext.current
+            val sessionManager = remember { SessionManager(context) }
+
+            var isDarkTheme by rememberSaveable { mutableStateOf(false) }
+            var currentScreen by rememberSaveable { mutableStateOf(Screen.Splash) }
+            var lastMainScreen by rememberSaveable { mutableStateOf(Screen.Dashboard) }
+            var loggedInUser by remember { mutableStateOf(sessionManager.getUser()) }
             var selectedCustomer by remember { mutableStateOf<CustomerItemData?>(null) }
             var selectedOnboardingDraft by remember { mutableStateOf<CustomerOnboardingDto?>(null) }
             var selectedSysAdminUser by remember { mutableStateOf<SysAdminUserUi?>(null) }
@@ -59,7 +64,6 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(loggedInUser?.id) {
                 recoveryReminderDismissedThisSession = false
             }
-            val context = LocalContext.current
             var connectionRetryInProgress by remember { mutableStateOf(false) }
             val connectionRetryScope = rememberCoroutineScope()
 
@@ -199,7 +203,13 @@ class MainActivity : ComponentActivity() {
                                 .blur(if (showConnectionLostOverlay) 8.dp else 0.dp)
                         ) {
                         if (currentScreen == Screen.Splash) {
-                            SplashScreen(onFinish = { currentScreen = Screen.Login })
+                            SplashScreen(onFinish = {
+                                currentScreen = if (loggedInUser != null) {
+                                    homeScreenForUser(loggedInUser!!)
+                                } else {
+                                    Screen.Login
+                                }
+                            })
                         } else if (currentScreen == Screen.Login || (currentScreen == Screen.ResetPassword && loggedInUser == null)) {
                             if (currentScreen == Screen.Login) {
                                 LoginScreen(

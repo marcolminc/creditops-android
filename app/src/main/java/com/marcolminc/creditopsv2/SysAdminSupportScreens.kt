@@ -26,8 +26,9 @@ import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SupportAgent
+import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -281,12 +282,12 @@ fun SysAdminSupportDashboard(
                 val devicesJson = if (devicesResponse.isSuccessful) devicesResponse.body() else null
                 val ticketsJson = if (ticketsResponse.isSuccessful) ticketsResponse.body() else null
 
-                val errorText = listOf(
+                val errorText = listOfNotNull(
                     overviewResponse.takeUnless { it.isSuccessful }?.let { "overview ${it.code()}" },
                     usersResponse.takeUnless { it.isSuccessful }?.let { "users ${it.code()}" },
                     devicesResponse.takeUnless { it.isSuccessful }?.let { "devices ${it.code()}" },
                     ticketsResponse.takeUnless { it.isSuccessful }?.let { "tickets ${it.code()}" }
-                ).filterNotNull().joinToString()
+                ).joinToString()
 
                 state = SupportOverviewState(
                     loading = false,
@@ -835,7 +836,7 @@ fun SysAdminAuditsScreen(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SupportAuditCategory.values().forEach { item ->
+            SupportAuditCategory.entries.forEach { item ->
                 SupportFilterChip(item.label, category == item) { category = item }
             }
         }
@@ -851,7 +852,7 @@ fun SysAdminAuditsScreen(
             SupportUsersSkeleton()
         } else if (visibleAudits.isEmpty()) {
             SupportEmptyState(
-                icon = Icons.Default.FactCheck,
+                icon = Icons.AutoMirrored.Filled.FactCheck,
                 title = "No audit events found",
                 subtitle = "Try another search/filter or refresh after support actions are performed."
             )
@@ -1299,7 +1300,7 @@ fun SysAdminUserDetailScreen(
             Text("Reset PIN")
         }
         OutlinedButton(onClick = { logoutDialog = true }, modifier = Modifier.fillMaxWidth(), enabled = !loading) {
-            Icon(Icons.Default.Logout, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+            Icon(Icons.AutoMirrored.Filled.Logout, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
             Spacer(modifier = Modifier.width(8.dp))
             Text("Force logout", color = MaterialTheme.colorScheme.error)
         }
@@ -1547,7 +1548,7 @@ fun SysAdminCreateUserDialog(
         }
     }
 
-    val tabs = SupportCreateTab.values().toList()
+    val tabs = SupportCreateTab.entries
     val submitLabel = when (selectedTab) {
         SupportCreateTab.User -> "Create user"
         SupportCreateTab.Region -> "Create region"
@@ -2499,33 +2500,6 @@ private fun <T> apiErrorMessage(prefix: String, response: Response<T>): String {
     return "$prefix. HTTP ${response.code()}${details?.let { ": $it" } ?: ": $raw"}"
 }
 
-@Composable
-private fun RoleChip(label: String) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape)
-            )
-            Spacer(modifier = Modifier.width(7.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-    }
-}
-
 private enum class SupportTone { Primary, Success, Warning, Error, Tertiary }
 
 @Composable
@@ -2816,7 +2790,7 @@ private fun SupportEmptyTickets() {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
     ) {
         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.FactCheck, null, tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.AutoMirrored.Filled.FactCheck, null, tint = MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = "No pending support tickets found.",
@@ -2914,16 +2888,6 @@ private fun countItemsWithStatus(payload: JsonElement?, status: String): Int? {
     }
 }
 
-private fun countUsersMustChangePin(payload: JsonElement?): Int? {
-    val items = dataItems(payload)
-    if (items.isEmpty()) return null
-    return items.count { item ->
-        valuesByKey(item, setOf("must_change_pin", "mustChangePin")).any { value ->
-            runCatching { value.asBoolean }.getOrDefault(false)
-        }
-    }
-}
-
 
 private fun supportTicketsFromPinResetPayload(payload: JsonElement?): List<SupportTicketUi> {
     return dataItems(payload).mapNotNull { item ->
@@ -2950,22 +2914,6 @@ private fun supportTicketsFromPinResetPayload(payload: JsonElement?): List<Suppo
             subtitle = detail,
             type = SupportTicketType.ResetPin
         )
-    }
-}
-private fun supportTicketsFromAudit(payload: JsonElement?): List<SupportTicketUi> {
-    return dataItems(payload).mapNotNull { item ->
-        val event = firstStringValue(item, "event", "action", "description", "activity") ?: return@mapNotNull null
-        val reason = firstStringValue(item, "support_reason", "reason", "note", "notes") ?: "Support action recorded."
-        val target = firstStringValue(item, "target_user_name", "user_name", "target_name", "subject_name")
-        val type = ticketTypeFrom(event)
-        val title = when (type) {
-            SupportTicketType.ResetPin -> "Reset PIN${target.labelSuffix()}"
-            SupportTicketType.DisableDevice -> "Disable device${target.labelSuffix()}"
-            SupportTicketType.ForceLogout -> "Force logout${target.labelSuffix()}"
-            SupportTicketType.CreateUser -> "Create user${target.labelSuffix()}"
-            SupportTicketType.General -> event.replace('_', ' ').replaceFirstChar { it.titlecase(Locale.ROOT) }
-        }
-        SupportTicketUi(title = title, subtitle = reason, type = type)
     }
 }
 

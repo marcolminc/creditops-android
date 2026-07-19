@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -201,8 +202,8 @@ fun CustomerOnboardingScreen(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
-    var savedOnboardingId by remember(existingDraft?.id) { mutableStateOf(existingDraft?.id) }
-    val clientUuid = remember(existingDraft?.id) { existingDraft?.clientUuid ?: UUID.randomUUID().toString() }
+    var savedOnboardingId by rememberSaveable(existingDraft?.id) { mutableStateOf(existingDraft?.id) }
+    val clientUuid = rememberSaveable(existingDraft?.id) { existingDraft?.clientUuid ?: UUID.randomUUID().toString() }
     val localKey = remember(existingDraft?.id, clientUuid) { existingDraft?.id?.toString() ?: clientUuid }
     val localLookupKeys = remember(existingDraft?.id, existingDraft?.clientUuid, clientUuid) {
         listOfNotNull(existingDraft?.id?.toString(), existingDraft?.clientUuid, clientUuid).distinct()
@@ -216,8 +217,8 @@ fun CustomerOnboardingScreen(
         return localLookupKeys.firstNotNullOfOrNull { key -> cache.get(key, field)?.toDoubleOrNull() } ?: fallback
     }
 
-    var currentSection by remember(existingDraft?.id) { mutableStateOf(OnboardingSection.CustomerDetails) }
-    var businessType by remember(localKey) { mutableStateOf(cached("businessType", existingDraft?.business?.businessType ?: existingDraft?.businessType ?: "small").ifBlank { "small" }) }
+    var currentSection by rememberSaveable(existingDraft?.id) { mutableStateOf(OnboardingSection.CustomerDetails) }
+    var businessType by rememberSaveable(localKey) { mutableStateOf(cached("businessType", existingDraft?.business?.businessType ?: existingDraft?.businessType ?: "small").ifBlank { "small" }) }
 
     fun isBusinessCustomer(): Boolean = businessType == "small" || businessType == "medium"
 
@@ -245,27 +246,29 @@ fun CustomerOnboardingScreen(
         EvidenceTarget("guarantor_collateral_photo", "Guarantor $position collateral photo", position)
     )
 
-    var fullName by remember(localKey) { mutableStateOf(cached("fullName", existingDraft?.customer?.fullName ?: existingDraft?.fullName)) }
-    var phone by remember(localKey) { mutableStateOf(cached("phone", existingDraft?.customer?.phone ?: existingDraft?.phone)) }
-    var gender by remember(localKey) { mutableStateOf(cached("gender", existingDraft?.customer?.gender ?: "female").ifBlank { "female" }) }
-    var identityType by remember(localKey) { mutableStateOf(cached("identityType", existingDraft?.customer?.identityDocumentType ?: existingDraft?.identityDocumentType ?: "nida").ifBlank { "nida" }) }
-    var identityNumber by remember(localKey) { mutableStateOf(cached("identityNumber", existingDraft?.customer?.identityDocumentNumber ?: existingDraft?.identityDocumentNumber)) }
+    var fullName by rememberSaveable(localKey) { mutableStateOf(cached("fullName", existingDraft?.customer?.fullName ?: existingDraft?.fullName)) }
+    var phone by rememberSaveable(localKey) { mutableStateOf(cached("phone", existingDraft?.customer?.phone ?: existingDraft?.phone)) }
+    var gender by rememberSaveable(localKey) { mutableStateOf(cached("gender", existingDraft?.customer?.gender ?: "female").ifBlank { "female" }) }
+    var identityType by rememberSaveable(localKey) { mutableStateOf(cached("identityType", existingDraft?.customer?.identityDocumentType ?: existingDraft?.identityDocumentType ?: "nida").ifBlank { "nida" }) }
+    var identityNumber by rememberSaveable(localKey) { mutableStateOf(cached("identityNumber", existingDraft?.customer?.identityDocumentNumber ?: existingDraft?.identityDocumentNumber)) }
 
-    var businessName by remember(localKey) { mutableStateOf(cached("businessName", existingDraft?.business?.businessName ?: existingDraft?.businessName)) }
-    var monthlyRevenueEstimate by remember(localKey) { mutableStateOf(cached("monthlyRevenueEstimate", (existingDraft?.business?.monthlyRevenueEstimate ?: existingDraft?.monthlyRevenueEstimate)?.toLong()?.toString())) }
-    var takeawayAmount by remember(localKey) { mutableStateOf(cached("takeawayAmount", (existingDraft?.business?.currentTakeawayAmount ?: existingDraft?.currentTakeawayAmount)?.toLong()?.toString())) }
-    var businessAgeMonths by remember(localKey) { mutableStateOf(cached("businessAgeMonths", (existingDraft?.business?.businessAgeMonths ?: existingDraft?.businessAgeMonths)?.toString())) }
+    var businessName by rememberSaveable(localKey) { mutableStateOf(cached("businessName", existingDraft?.business?.businessName ?: existingDraft?.businessName)) }
+    var monthlyRevenueEstimate by rememberSaveable(localKey) { mutableStateOf(cached("monthlyRevenueEstimate", (existingDraft?.business?.monthlyRevenueEstimate ?: existingDraft?.monthlyRevenueEstimate)?.toLong()?.toString())) }
+    var takeawayAmount by rememberSaveable(localKey) { mutableStateOf(cached("takeawayAmount", (existingDraft?.business?.currentTakeawayAmount ?: existingDraft?.currentTakeawayAmount)?.toLong()?.toString())) }
+    var businessAgeMonths by rememberSaveable(localKey) { mutableStateOf(cached("businessAgeMonths", (existingDraft?.business?.businessAgeMonths ?: existingDraft?.businessAgeMonths)?.toString())) }
+
 
     val draftLocation = remember(existingDraft?.id) { existingDraft?.resolvedLocation() }
-    var homeLatitude by remember(localKey) { mutableStateOf(cachedDouble("homeLatitude", draftLocation?.homeLatitude)) }
-    var homeLongitude by remember(localKey) { mutableStateOf(cachedDouble("homeLongitude", draftLocation?.homeLongitude)) }
-    var homeAccuracyM by remember(localKey) { mutableStateOf(cachedDouble("homeAccuracyM", draftLocation?.homeAccuracyM)) }
-    var businessLatitude by remember(localKey) { mutableStateOf(cachedDouble("businessLatitude", draftLocation?.businessLatitude)) }
-    var businessLongitude by remember(localKey) { mutableStateOf(cachedDouble("businessLongitude", draftLocation?.businessLongitude)) }
-    var businessAccuracyM by remember(localKey) { mutableStateOf(cachedDouble("businessAccuracyM", draftLocation?.businessAccuracyM)) }
+    var homeLatitude by rememberSaveable(localKey) { mutableStateOf(cachedDouble("homeLatitude", draftLocation?.homeLatitude)) }
+    var homeLongitude by rememberSaveable(localKey) { mutableStateOf(cachedDouble("homeLongitude", draftLocation?.homeLongitude)) }
+    var homeAccuracyM by rememberSaveable(localKey) { mutableStateOf(cachedDouble("homeAccuracyM", draftLocation?.homeAccuracyM)) }
+    var businessLatitude by rememberSaveable(localKey) { mutableStateOf(cachedDouble("businessLatitude", draftLocation?.businessLatitude)) }
+    var businessLongitude by rememberSaveable(localKey) { mutableStateOf(cachedDouble("businessLongitude", draftLocation?.businessLongitude)) }
+    var businessAccuracyM by rememberSaveable(localKey) { mutableStateOf(cachedDouble("businessAccuracyM", draftLocation?.businessAccuracyM)) }
 
     var guarantor1 by remember(localKey) { mutableStateOf(GuarantorFormState()) }
     var guarantor2 by remember(localKey) { mutableStateOf(GuarantorFormState()) }
+
 
     val evidenceStatuses = remember(localKey) { mutableStateMapOf<String, EvidenceStatus>() }
     var pendingLocationTarget by remember { mutableStateOf<LocationTarget?>(null) }
@@ -606,13 +609,13 @@ fun CustomerOnboardingScreen(
     }
 
     fun nextSection(): OnboardingSection {
-        val sections = OnboardingSection.values()
+        val sections = OnboardingSection.entries
         val index = sections.indexOf(currentSection)
         return sections.getOrElse(index + 1) { currentSection }
     }
 
     fun previousSection(): OnboardingSection {
-        val sections = OnboardingSection.values()
+        val sections = OnboardingSection.entries
         val index = sections.indexOf(currentSection)
         return sections.getOrElse(index - 1) { currentSection }
     }
@@ -1628,7 +1631,7 @@ private fun SectionStepper(
     statusOf: (OnboardingSection) -> SectionSaveStatus,
     onSelected: (OnboardingSection) -> Unit
 ) {
-    val sections = OnboardingSection.values().toList()
+    val sections = OnboardingSection.entries
     val currentIndex = sections.indexOf(selected).coerceAtLeast(0)
     val progress = (currentIndex + 1).toFloat() / sections.size.toFloat()
 
