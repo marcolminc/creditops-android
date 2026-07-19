@@ -1437,3 +1437,26 @@ public interface CreditOpsApi {
 [ ] Offline sync batch + client_uuid generation implemented
 [ ] Logout clears local session entirely
 ```
+
+---
+
+## Sprint 16 Android Addendum: Device Administration, Audits, PIN Recovery, and Remote Wipe
+
+See `docs/sprint16-android-device-pin-recovery-api-contract.md` for the complete Sprint 16 mobile API contract and behavior notes.
+
+Client additions:
+
+- Stable Android device identity stored locally and sent silently during login, device registration, and PIN recovery.
+- sys_admin Devices tab connected to `/api/v1/system/support/devices`.
+- sys_admin device actions connected to disable, reactivate, remote wipe, and remove endpoints.
+- sys_admin Audits tab connected to `/api/v1/system/support/audit-events`.
+- Forgot PIN flow connected to `/api/v1/auth/forgot-pin/start`, `/verify`, and `/reset`.
+- First-time PIN change now leads to security questions setup through `/api/v1/auth/security-questions/setup`.
+- Remote wipe polling uses `/api/v1/devices/commands/pending` and `/api/v1/devices/commands/{deviceCommand}/acknowledge`.
+- Global connection-lost state is a modal overlay with blurred background and automatic retry.
+
+Backend Scribe reference:
+
+- Sprint 16 backend main commit: `a348cd3`
+- Server tests at merge: `89 passed (627 assertions)`
+- Scribe docs were regenerated after Sprint 16 routes were added.

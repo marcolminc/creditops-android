@@ -270,25 +270,26 @@ public class RobotPlugView extends View {
         canvas.drawRoundRect(tempRect, 5, 5, bodyPaint);
         canvas.drawRoundRect(tempRect, 5, 5, outlinePaint);
 
-        // 5. Wire
-        float endX = 163 + plugThrustPx;
-        float reach = endX - 124f;
+        // 5. Cable from the robot shoulder to a separate plug connector.
+        // The robot carries the cable; the connector itself approaches the socket.
+        float cableTailX = 158 + plugThrustPx;
+        float reach = cableTailX - 124f;
         float sag = Math.max(6f, Math.min(18f, 18f - reach * 0.32f));
         wirePath.reset();
         wirePath.moveTo(124f, 74f);
-        wirePath.quadTo((124f + endX) / 2f, 74f + sag, endX, 74f);
-        outlinePaint.setStrokeWidth(6f);
+        wirePath.quadTo((124f + cableTailX) / 2f, 74f + sag, cableTailX, 74f);
+        outlinePaint.setStrokeWidth(5.5f);
         canvas.drawPath(wirePath, outlinePaint);
 
         // 6. Socket hole interiors
         canvas.drawRoundRect(205, 65, 216, 74, 2, 2, socketHolePaint);
         canvas.drawRoundRect(205, 79, 216, 88, 2, 2, socketHolePaint);
 
-        // 7. Prongs
+        // 7. Plug prongs. They belong to the cable connector, not the robot hand.
         canvas.save();
         canvas.translate(plugThrustPx, 0);
-        canvas.drawRoundRect(180, 67, 188, 73, 1.5f, 1.5f, outlinePaint);
-        canvas.drawRoundRect(180, 79, 188, 85, 1.5f, 1.5f, outlinePaint);
+        canvas.drawRoundRect(184, 67, 193, 73, 1.5f, 1.5f, outlinePaint);
+        canvas.drawRoundRect(184, 79, 193, 85, 1.5f, 1.5f, outlinePaint);
         canvas.restore();
 
         // 8. Torso/head + face
@@ -362,15 +363,31 @@ public class RobotPlugView extends View {
         canvas.drawPath(socketPlatePath, outlinePaint);
         canvas.restore();
 
-        // 10. Hand + plug head
+        // 10. Hand holding the cable + separate plug head.
+        // The hand stays behind the connector so it no longer looks like fingers
+        // are being pushed directly into the wall socket.
         canvas.save();
         canvas.translate(plugThrustPx, 0);
-        tertiaryPaint.setColor(getColor(com.google.android.material.R.attr.colorTertiary));
-        canvas.drawRoundRect(168, 64, 182, 84, 3, 3, tertiaryPaint);
-        canvas.drawRoundRect(168, 64, 182, 84, 3, 3, outlinePaint);
+
+        // Small robot gripper wrapped around the cable tail.
         bodyPaint.setColor(getColor(com.google.android.material.R.attr.colorSurfaceContainerHigh));
-        canvas.drawCircle(163, 74, 9, bodyPaint);
-        canvas.drawCircle(163, 74, 9, outlinePaint);
+        canvas.drawCircle(149, 74, 8, bodyPaint);
+        canvas.drawCircle(149, 74, 8, outlinePaint);
+        outlinePaint.setStrokeWidth(3f);
+        canvas.drawLine(154, 68, 161, 70, outlinePaint);
+        canvas.drawLine(154, 80, 161, 78, outlinePaint);
+
+        // Cable strain relief between the gripper and the connector body.
+        outlinePaint.setStrokeWidth(5.5f);
+        canvas.drawLine(156, 74, 166, 74, outlinePaint);
+
+        // Plug connector body and front collar.
+        tertiaryPaint.setColor(getColor(com.google.android.material.R.attr.colorTertiary));
+        canvas.drawRoundRect(166, 63, 184, 85, 4, 4, tertiaryPaint);
+        canvas.drawRoundRect(166, 63, 184, 85, 4, 4, outlinePaint);
+        bodyPaint.setColor(getColor(com.google.android.material.R.attr.colorSurfaceContainerHigh));
+        canvas.drawRoundRect(181, 66, 187, 82, 2, 2, bodyPaint);
+        canvas.drawRoundRect(181, 66, 187, 82, 2, 2, outlinePaint);
         canvas.restore();
 
         // 11. Spark burst

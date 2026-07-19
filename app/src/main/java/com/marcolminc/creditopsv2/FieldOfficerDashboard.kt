@@ -29,7 +29,8 @@ fun FieldOfficerDashboard(
     onToggleTheme: () -> Unit,
     onNavigateTo: (Screen) -> Unit = {},
     isInitiallyLoaded: Boolean = false,
-    onLoaded: () -> Unit = {}
+    onLoaded: () -> Unit = {},
+    externalRefreshKey: Int = 0
 ) {
     var isLoading by remember { mutableStateOf(!isInitiallyLoaded) }
     var dashboard by remember { mutableStateOf<DashboardSnapshot?>(null) }
@@ -38,7 +39,7 @@ fun FieldOfficerDashboard(
     val context = LocalContext.current
     val sessionManager = remember { SessionManager(context) }
 
-    LaunchedEffect(refreshKey) {
+    LaunchedEffect(refreshKey, externalRefreshKey) {
         isLoading = true
         errorMessage = null
 
@@ -189,21 +190,21 @@ fun StatsSection(snapshot: DashboardSnapshot) {
         StatCircle(
             progress = todayAchievement / 100.0,
             valueText = "${todayAchievement.toInt()}%",
-            label = "TODAY",
+            label = "Today",
             supportingText = "Collected",
             color = MaterialTheme.colorScheme.primary
         )
         StatCircle(
             progress = portfolioAchievement / 100.0,
             valueText = if (portfolioTarget?.unit == "amount") formatShortMoney(portfolioActual) else portfolioActual.toInt().toString(),
-            label = portfolioLabel,
+            label = portfolioLabel.lowercase().replaceFirstChar { it.uppercase() },
             supportingText = "Target",
             color = if (isDark) DarkSuccess else LightSuccess
         )
         StatCircle(
             progress = arrearsAchievement / 100.0,
             valueText = "${formatPercent(arrearsActual)}%",
-            label = "ARREARS ↓",
+            label = "Arrears ↓",
             supportingText = "Lower better",
             color = arrearsColor
         )

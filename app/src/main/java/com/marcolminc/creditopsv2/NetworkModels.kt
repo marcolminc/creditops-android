@@ -10,13 +10,23 @@ data class LoginRequest(
     val phone: String,
     val pin: String,
     @SerializedName("device_id") val deviceId: String? = null,
-    @SerializedName("device_name") val deviceName: String? = null
+    @SerializedName("device_name") val deviceName: String? = null,
+    val platform: String? = null
 )
 
 data class AuthResponse(
     @SerializedName("token_type") val tokenType: String,
     @SerializedName("access_token") val accessToken: String,
-    @SerializedName("user") val user: User
+    @SerializedName("user") val user: User,
+    @SerializedName("must_change_pin") val mustChangePin: Boolean = false
+) {
+    fun requiresPinChange(): Boolean = mustChangePin || user.mustChangePin
+}
+
+data class ChangePinRequest(
+    @SerializedName("current_pin") val currentPin: String,
+    @SerializedName("new_pin") val newPin: String,
+    @SerializedName("new_pin_confirmation") val newPinConfirmation: String
 )
 
 data class User(
@@ -28,7 +38,103 @@ data class User(
     @SerializedName("region_id") val regionId: Int?,
     val status: String,
     @SerializedName("must_change_pin") val mustChangePin: Boolean = false,
+    @SerializedName("officer_code") val officerCode: String? = null,
+    @SerializedName("profile_photo_url") val profilePhotoUrl: String? = null,
+    @SerializedName("avatar_url") val avatarUrl: String? = null,
+    @SerializedName("branch_name") val branchName: String? = null,
+    @SerializedName("branch_code") val branchCode: String? = null,
+    @SerializedName("region_name") val regionName: String? = null,
+    @SerializedName("region_code") val regionCode: String? = null,
+    @SerializedName("security_questions_set") val securityQuestionsSet: Boolean = false,
     val permissions: List<String> = emptyList()
+)
+
+
+// ---------- Sys Admin user management ----------
+
+data class CreateStaffUserRequest(
+    val name: String,
+    val phone: String,
+    val role: String,
+    @SerializedName("branch_id") val branchId: Int? = null,
+    @SerializedName("region_id") val regionId: Int? = null,
+    @SerializedName("temporary_pin") val temporaryPin: String,
+    @SerializedName("support_reason") val supportReason: String
+)
+
+data class CreateRegionRequest(
+    val name: String,
+    val code: String
+)
+
+data class CreateBranchRequest(
+    @SerializedName("region_id") val regionId: Int,
+    val name: String,
+    val code: String
+)
+
+data class ResetUserPinRequest(
+    @SerializedName("temporary_pin") val temporaryPin: String,
+    @SerializedName("support_reason") val supportReason: String
+)
+
+data class ForceLogoutUserRequest(
+    @SerializedName("support_reason") val supportReason: String
+)
+
+data class SupportReasonRequest(
+    @SerializedName("support_reason") val supportReason: String
+)
+
+data class RegisterDeviceRequest(
+    @SerializedName("device_id") val deviceId: String,
+    @SerializedName("device_name") val deviceName: String,
+    val platform: String = "android",
+    @SerializedName("app_version") val appVersion: String? = null,
+    @SerializedName("os_version") val osVersion: String? = null
+)
+
+data class DeviceCommandAckRequest(
+    @SerializedName("device_id") val deviceId: String
+)
+
+data class SecurityQuestionAnswerRequest(
+    @SerializedName("question_text") val questionText: String,
+    val answer: String,
+    @SerializedName("question_key") val questionKey: String? = null
+)
+
+data class SecurityQuestionsSetupRequest(
+    val questions: List<SecurityQuestionAnswerRequest>
+)
+
+data class ForgotPinStartRequest(
+    val phone: String,
+    val email: String? = null,
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("device_name") val deviceName: String? = null,
+    val platform: String? = "android"
+)
+
+data class ForgotPinAnswerRequest(
+    @SerializedName("question_id") val questionId: Int,
+    val answer: String
+)
+
+data class ForgotPinVerifyRequest(
+    @SerializedName("request_id") val requestId: Int,
+    val answers: List<ForgotPinAnswerRequest>
+)
+
+data class ForgotPinResetRequest(
+    @SerializedName("pin_reset_token") val pinResetToken: String,
+    @SerializedName("new_pin") val newPin: String,
+    @SerializedName("new_pin_confirmation") val newPinConfirmation: String
+)
+
+data class ResolvePinResetTicketRequest(
+    @SerializedName("support_reason") val supportReason: String,
+    @SerializedName("temporary_pin") val temporaryPin: String? = null
 )
 
 // ---------- Generic Laravel wrappers ----------
@@ -413,3 +519,4 @@ fun hasMoreLaravelPages(payload: JsonElement?): Boolean {
     }
     return false
 }
+

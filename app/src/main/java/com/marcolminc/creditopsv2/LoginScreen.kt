@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(
-    onLoginSuccess: (User) -> Unit,
+    onLoginSuccess: (AuthResponse) -> Unit,
     onForgotPassword: () -> Unit
 ) {
     var phoneNumber by remember { mutableStateOf("") }
@@ -53,13 +53,33 @@ fun LoginScreen(
             
             scope.launch {
                 try {
+                    val deviceId = sessionManager.getOrCreateDeviceId(context)
+                    val deviceName = sessionManager.getDeviceName()
                     val response = NetworkClient.api.login(
-                        LoginRequest(phone = phoneNumber, pin = pin)
+                        LoginRequest(
+                            phone = phoneNumber,
+                            pin = pin,
+                            deviceId = deviceId,
+                            deviceName = deviceName,
+                            platform = sessionManager.getDevicePlatform()
+                        )
                     )
                     if (response.isSuccessful && response.body() != null) {
                         val auth = response.body()!!
                         sessionManager.saveAuth(auth)
-                        onLoginSuccess(auth.user)
+                        runCatching {
+                            NetworkClient.api.registerDevice(
+                                authorization = "Bearer ${auth.accessToken}",
+                                request = RegisterDeviceRequest(
+                                    deviceId = deviceId,
+                                    deviceName = deviceName,
+                                    platform = sessionManager.getDevicePlatform(),
+                                    appVersion = sessionManager.getAppVersion(context),
+                                    osVersion = sessionManager.getOsVersion()
+                                )
+                            )
+                        }
+                        onLoginSuccess(auth)
                     } else {
                         errorMessage = "Invalid credentials. Please verify your details."
                     }
@@ -133,7 +153,7 @@ fun LoginScreen(
                                 value = phoneNumber,
                                 onValueChange = { phoneNumber = it },
                                 placeholder = "07XX XXX XXX",
-                                label = "PHONE NUMBER",
+                                label = "Phone number",
                                 keyboardType = KeyboardType.Phone,
                                 imeAction = ImeAction.Next
                             )
@@ -142,7 +162,7 @@ fun LoginScreen(
                                 value = pin,
                                 onValueChange = { pin = it },
                                 placeholder = "••••••",
-                                label = "SECURITY PIN",
+                                label = "Security PIN",
                                 isPassword = true,
                                 keyboardType = KeyboardType.NumberPassword,
                                 imeAction = ImeAction.Done,
