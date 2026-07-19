@@ -1,4 +1,4 @@
-﻿package com.marcolminc.creditopsv2
+package com.marcolminc.creditopsv2
 import java.util.Locale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
@@ -722,12 +722,7 @@ fun ProfileScreen(user: User, onLogout: () -> Unit, onNavigateTo: (Screen) -> Un
 
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Officer code: ${profileOfficerCode(user)}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-            )
-            Text(
-                text = "Role: ${user.role.lowercase(Locale.ROOT)}, ${profileRoleLabel(user.role)}",
+                text = "Role: ${profileRoleLabel(user.role)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
             )
@@ -1042,19 +1037,15 @@ private fun profileOfficerCode(user: User): String {
 
 private fun profileOfficeLabel(user: User): String {
     val branchName = user.branchName?.takeIf { it.isNotBlank() }
-    val branchCode = user.branchCode?.takeIf { it.isNotBlank() }
     val regionName = user.regionName?.takeIf { it.isNotBlank() }
-    val regionCode = user.regionCode?.takeIf { it.isNotBlank() }
 
     return when {
-        branchName != null && branchCode != null -> "Branch: $branchName ($branchCode)"
-        branchName != null -> "Branch: $branchName"
-        user.branchId != null -> "Branch #${user.branchId}"
-        regionName != null && regionCode != null -> "Region: $regionName ($regionCode)"
-        regionName != null -> "Region: $regionName"
-        user.regionId != null -> "Region #${user.regionId}"
-        user.role == "ceo" -> "Head office Â· all branches"
-        user.role == "auditor" -> "Audit scope Â· all branches"
+        branchName != null -> branchName
+        regionName != null -> regionName
+        user.branchId != null -> "Assigned branch"
+        user.regionId != null -> "Assigned region"
+        user.role == "ceo" -> "Head office - all branches"
+        user.role == "auditor" -> "Audit scope - all branches"
         user.role == "sys_admin" -> "System support console"
         else -> "Office not assigned"
     }
