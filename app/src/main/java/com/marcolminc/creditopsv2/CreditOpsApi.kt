@@ -82,6 +82,13 @@ interface CreditOpsApi {
         @Path("customerOnboarding") onboardingId: Int
     ): Response<ApiDataResponse<CustomerOnboardingDto>>
 
+    @POST("customer-onboardings/{customerOnboarding}/approve")
+    suspend fun approveCustomerOnboarding(
+        @Header("Authorization") authorization: String,
+        @Path("customerOnboarding") onboardingId: Int,
+        @Body request: CustomerOnboardingDecisionRequest
+    ): Response<JsonElement>
+
     @Multipart
     @POST("customer-onboardings/{customerOnboarding}/evidences")
     suspend fun uploadCustomerOnboardingEvidence(

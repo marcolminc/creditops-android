@@ -254,14 +254,23 @@ data class OnboardingGuarantorPayload(
     val notes: String? = null
 )
 
+data class CustomerOnboardingDecisionRequest(
+    @SerializedName("decision_notes") val decisionNotes: String? = null,
+    @SerializedName("approved_customer_status") val approvedCustomerStatus: String = "active"
+)
+
 data class CustomerOnboardingDto(
     val id: Int? = null,
     val status: String? = null,
     @SerializedName("client_uuid") val clientUuid: String? = null,
     @SerializedName("customer_id") val customerId: Int? = null,
+    @SerializedName("branch_id") val branchId: Int? = null,
+    @SerializedName("region_id") val regionId: Int? = null,
+    @SerializedName("officer_id") val officerId: Int? = null,
     val customer: OnboardingCustomerSnapshot? = null,
     val business: OnboardingBusinessSnapshot? = null,
     val location: OnboardingLocationPayload? = null,
+    @SerializedName("customer_name") val customerName: String? = null,
     @SerializedName("full_name") val fullName: String? = null,
     val phone: String? = null,
     @SerializedName("business_name") val businessName: String? = null,
@@ -279,10 +288,13 @@ data class CustomerOnboardingDto(
     val evidences: List<OnboardingEvidenceDto> = emptyList(),
     val guarantors: List<OnboardingGuarantorDto> = emptyList(),
     @SerializedName("gps_verifications") val gpsVerifications: List<GpsVerificationDto> = emptyList(),
+    @SerializedName("evidences_count") val evidencesCount: Int? = null,
+    @SerializedName("gps_verifications_count") val gpsVerificationsCount: Int? = null,
+    @SerializedName("guarantors_count") val guarantorsCount: Int? = null,
     @SerializedName("identity_document_type") val identityDocumentType: String? = null,
     @SerializedName("identity_document_number") val identityDocumentNumber: String? = null
 ) {
-    fun displayName(): String = customer?.fullName ?: fullName ?: "Draft customer"
+    fun displayName(): String = customer?.fullName ?: customerName ?: fullName ?: "Draft customer"
     fun displayPhone(): String = customer?.phone ?: phone ?: "Phone not captured"
     fun displayBusinessType(): String = business?.businessType ?: businessType ?: "draft"
     fun displayBusinessName(): String {

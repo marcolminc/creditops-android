@@ -255,13 +255,7 @@ fun BranchManagerDashboard(
 
 @Composable
 fun BranchManagerApprovalsPlaceholder() {
-    BranchManagerPlaceholderScreen(
-        title = "Approvals",
-        subtitle = "Branch onboarding reviews and loan approval work will live here next.",
-        icon = Icons.Default.FactCheck,
-        firstStat = "Onboarding review",
-        secondStat = "Loan approval"
-    )
+    BranchManagerApprovalsScreen()
 }
 
 @Composable
