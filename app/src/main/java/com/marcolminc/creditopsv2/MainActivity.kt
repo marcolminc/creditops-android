@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableIntStateOf
 enum class Screen {
     Splash, Login, ResetPassword, ForceChangePin,
     Dashboard, Customers, CustomerOnboarding, CustomerDetails, Loans, Reports, Profile,
+    BranchDashboard, BranchApprovals, BranchCash, BranchReports,
     SysAdminDashboard, SysAdminUsers, SysAdminUserDetail, SysAdminCreateUser, SysAdminDevices, SysAdminAudits,
     Feedback, Complaints, PrivacyPolicy, Contacts, Help, Landing
 }
@@ -85,6 +86,10 @@ class MainActivity : ComponentActivity() {
                 Screen.Loans,
                 Screen.Reports,
                 Screen.Profile,
+                Screen.BranchDashboard,
+                Screen.BranchApprovals,
+                Screen.BranchCash,
+                Screen.BranchReports,
                 Screen.SysAdminDashboard,
                 Screen.SysAdminUsers,
                 Screen.SysAdminDevices,
@@ -185,6 +190,7 @@ class MainActivity : ComponentActivity() {
             val homeScreenForUser: (User) -> Screen = { user ->
                 when (user.role) {
                     "sys_admin" -> Screen.SysAdminDashboard
+                    "bm" -> Screen.BranchDashboard
                     else -> Screen.Dashboard
                 }
             }
@@ -242,6 +248,12 @@ class MainActivity : ComponentActivity() {
                                 topBar = {
                                     val title = when (currentScreen) {
                                         Screen.Dashboard -> "CreditOps"
+                                        Screen.BranchDashboard -> loggedInUser?.branchName?.takeIf { it.isNotBlank() }
+                                            ?: loggedInUser?.branchCode?.takeIf { it.isNotBlank() }
+                                            ?: "Branch"
+                                        Screen.BranchApprovals -> "Approvals"
+                                        Screen.BranchCash -> "Cash"
+                                        Screen.BranchReports -> "Reports"
                                         Screen.SysAdminDashboard -> "Support Console"
                                         Screen.SysAdminUsers -> "Users"
                                         Screen.SysAdminUserDetail -> "User Details"
@@ -356,6 +368,10 @@ class MainActivity : ComponentActivity() {
                                         }
 
                                         Screen.Landing -> LandingScreen(user = loggedInUser!!)
+                                        Screen.BranchDashboard -> BranchManagerDashboard(user = loggedInUser!!, onNavigateTo = navigateToAction)
+                                        Screen.BranchApprovals -> BranchManagerApprovalsPlaceholder()
+                                        Screen.BranchCash -> BranchManagerCashPlaceholder()
+                                        Screen.BranchReports -> BranchManagerReportsPlaceholder()
                                         Screen.SysAdminDashboard -> SysAdminSupportDashboard(
                                             user = loggedInUser!!,
                                             onNavigateTo = navigateToAction,
@@ -531,20 +547,28 @@ class MainActivity : ComponentActivity() {
             containerColor = MaterialTheme.colorScheme.surface,
             tonalElevation = 8.dp
         ) {
-            val navItems = if (userRole == "sys_admin") {
-                listOf(
+            val navItems = when (userRole) {
+                "sys_admin" -> listOf(
                     Triple(Screen.SysAdminDashboard, Icons.Default.Dashboard, "Dashboard"),
                     Triple(Screen.SysAdminUsers, Icons.Default.Group, "Users"),
                     Triple(Screen.SysAdminDevices, Icons.Default.Devices, "Devices"),
                     Triple(Screen.SysAdminAudits, Icons.Default.FactCheck, "Audits"),
                     Triple(Screen.Profile, Icons.Default.Person, "Profile")
                 )
-            } else {
-                listOf(
-                    Triple(Screen.Dashboard, Icons.Default.Dashboard, "Portfolio"),
+
+                "bm" -> listOf(
+                    Triple(Screen.BranchDashboard, Icons.Default.Dashboard, "Home"),
+                    Triple(Screen.BranchApprovals, Icons.Default.FactCheck, "Approvals"),
+                    Triple(Screen.BranchCash, Icons.Default.Payments, "Cash"),
+                    Triple(Screen.BranchReports, Icons.Default.Analytics, "Reports"),
+                    Triple(Screen.Profile, Icons.Default.Person, "Profile")
+                )
+
+                else -> listOf(
+                    Triple(Screen.Dashboard, Icons.Default.Dashboard, "Home"),
                     Triple(Screen.Customers, Icons.Default.People, "Customers"),
                     Triple(Screen.Loans, Icons.Default.AccountBalance, "Loans"),
-                    Triple(Screen.Reports, Icons.Default.Assessment, "Reports"),
+                    Triple(Screen.Reports, Icons.Default.Analytics, "Reports"),
                     Triple(Screen.Profile, Icons.Default.Person, "Profile")
                 )
             }
@@ -627,5 +651,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
 

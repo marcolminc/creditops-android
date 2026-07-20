@@ -140,6 +140,18 @@ interface CreditOpsApi {
         @Query("repayment_cycle") repaymentCycle: String? = null
     ): Response<DueScheduleResponse>
 
+    @GET("dashboard/overview")
+    suspend fun dashboardOverview(
+        @Header("Authorization") authorization: String
+    ): Response<JsonElement>
+
+    @GET("dashboard/branch-performance")
+    suspend fun dashboardBranchPerformance(
+        @Header("Authorization") authorization: String,
+        @Query("per_page") perPage: Int = 1,
+        @Query("page") page: Int = 1
+    ): Response<JsonElement>
+
     @GET("targets/my-current")
     suspend fun myCurrentTargets(
         @Header("Authorization") authorization: String
