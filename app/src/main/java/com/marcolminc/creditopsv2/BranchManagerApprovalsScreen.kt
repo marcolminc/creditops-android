@@ -1,13 +1,11 @@
 package com.marcolminc.creditopsv2
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AssistChip
@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -66,13 +67,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.MarkerState
+import com.google.maps.android.compose.rememberCameraPositionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -445,12 +455,32 @@ private fun OnboardingReviewDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Review onboarding", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                        Text(onboarding.displayName(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 2.dp,
+                    shadowElevation = 3.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Review onboarding",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                onboarding.displayName(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, contentDescription = "Close onboarding review")
+                        }
                     }
-                    TextButton(onClick = onDismiss) { Text("Close") }
                 }
 
                 if (isDetailLoading) {
@@ -533,6 +563,8 @@ private fun EvidenceReviewSection(
     evidences: List<OnboardingEvidenceDto>,
     title: String = "Evidence photos"
 ) {
+    val context = LocalContext.current
+    val authHeader = remember { SessionManager(context).getAuthHeader() }
     var fullImageUrl by remember { mutableStateOf<String?>(null) }
     var fullImageTitle by remember { mutableStateOf("") }
     var visibleCount by rememberSaveable(title, evidences.size) { mutableIntStateOf(3) }
@@ -540,6 +572,7 @@ private fun EvidenceReviewSection(
     fullImageUrl?.let { imageUrl ->
         FullImageDialog(
             imageUrl = imageUrl,
+            authHeader = authHeader,
             title = fullImageTitle.ifBlank { "Evidence image" },
             onDismiss = { fullImageUrl = null }
         )
@@ -551,7 +584,9 @@ private fun EvidenceReviewSection(
             Text("No evidence items returned by the detail endpoint.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             evidences.take(visibleCount).forEach { evidence ->
-                val imageUrl = evidence.fileUrl?.takeIf { it.isNotBlank() }
+                val imageUrl = evidence.fileUrl
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let(::resolveEvidenceUrl)
                 val label = evidence.evidenceType.labelFromCode()
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -572,6 +607,7 @@ private fun EvidenceReviewSection(
                         if (imageUrl != null) {
                             EvidenceImageThumbnail(
                                 imageUrl = imageUrl,
+                                authHeader = authHeader,
                                 label = label,
                                 onClick = {
                                     fullImageUrl = imageUrl
@@ -627,11 +663,18 @@ private fun GpsReviewSection(
                         )
                         if (lat != null && lng != null) {
                             LocationMapPreview(lat, lng)
-                            OutlinedButton(onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng")))
-                                }
-                            }) { Text("Open in Maps") }
+                            OutlinedButton(
+                                onClick = { launchVisitNavigation(context, lat, lng) },
+                                shape = RoundedCornerShape(16.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Navigation,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Visit")
+                            }
                         }
                     }
                 }
@@ -694,10 +737,11 @@ private fun GuarantorReviewSection(guarantors: List<OnboardingGuarantorDto>) {
 @Composable
 private fun EvidenceImageThumbnail(
     imageUrl: String,
+    authHeader: String?,
     label: String,
     onClick: () -> Unit
 ) {
-    val bitmapState by rememberNetworkBitmap(imageUrl)
+    val bitmapState by rememberNetworkBitmap(imageUrl, authHeader)
 
     Surface(
         modifier = Modifier
@@ -723,6 +767,7 @@ private fun EvidenceImageThumbnail(
 @Composable
 private fun FullImageDialog(
     imageUrl: String,
+    authHeader: String?,
     title: String,
     onDismiss: () -> Unit
 ) {
@@ -745,15 +790,15 @@ private fun FullImageDialog(
                     }
                     TextButton(onClick = onDismiss) { Text("Close") }
                 }
-                FullEvidenceImage(imageUrl = imageUrl, label = title)
+                FullEvidenceImage(imageUrl = imageUrl, authHeader = authHeader, label = title)
             }
         }
     }
 }
 
 @Composable
-private fun FullEvidenceImage(imageUrl: String, label: String) {
-    val bitmapState by rememberNetworkBitmap(imageUrl)
+private fun FullEvidenceImage(imageUrl: String, authHeader: String?, label: String) {
+    val bitmapState by rememberNetworkBitmap(imageUrl, authHeader)
 
     Surface(
         modifier = Modifier
@@ -792,76 +837,120 @@ private fun EvidenceMediaSkeleton(text: String) {
 
 @Composable
 private fun LocationMapPreview(latitude: Double, longitude: Double) {
+    val target = remember(latitude, longitude) { LatLng(latitude, longitude) }
+    var expanded by rememberSaveable(latitude, longitude) { mutableStateOf(false) }
+    val cameraPositionState = rememberCameraPositionState {
+        position = CameraPosition.fromLatLngZoom(target, if (expanded) 17f else 16f)
+    }
+
+    LaunchedEffect(expanded, target) {
+        cameraPositionState.animate(
+            CameraUpdateFactory.newLatLngZoom(target, if (expanded) 17f else 16f)
+        )
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(180.dp),
+            .height(if (expanded) 340.dp else 180.dp),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxWidth(),
-            factory = { context -> configuredReviewWebView(context) },
-            update = { webView ->
-                webView.loadUrl(googleMapPreviewUrl(latitude, longitude))
+        Box(modifier = Modifier.fillMaxSize()) {
+            GoogleMap(
+                modifier = Modifier.fillMaxSize(),
+                cameraPositionState = cameraPositionState,
+                properties = MapProperties(isMyLocationEnabled = false),
+                uiSettings = MapUiSettings(
+                    compassEnabled = expanded,
+                    indoorLevelPickerEnabled = expanded,
+                    mapToolbarEnabled = false,
+                    myLocationButtonEnabled = false,
+                    rotationGesturesEnabled = expanded,
+                    scrollGesturesEnabled = expanded,
+                    tiltGesturesEnabled = expanded,
+                    zoomControlsEnabled = expanded,
+                    zoomGesturesEnabled = expanded
+                )
+            ) {
+                Marker(
+                    state = MarkerState(position = target),
+                    title = "Saved visit location"
+                )
             }
-        )
-    }
-}
 
-private fun configuredReviewWebView(context: android.content.Context): WebView {
-    return WebView(context).apply {
-        webViewClient = WebViewClient()
-        settings.cacheMode = WebSettings.LOAD_DEFAULT
-        settings.domStorageEnabled = true
-        settings.javaScriptEnabled = true
-        settings.loadsImagesAutomatically = true
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-        settings.loadWithOverviewMode = true
-        settings.useWideViewPort = true
-        settings.builtInZoomControls = true
-        settings.displayZoomControls = false
-    }
-}
-
-private fun googleMapPreviewUrl(latitude: Double, longitude: Double): String {
-    return "https://www.google.com/maps?q=$latitude,$longitude&z=17&output=embed"
-}
-
-@Composable
-private fun rememberNetworkBitmap(imageUrl: String) = produceState<ReviewBitmapState>(
-    initialValue = ReviewBitmapState.Loading,
-    key1 = imageUrl
-) {
-    value = withContext(Dispatchers.IO) {
-        runCatching {
-            val connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10000
-                readTimeout = 15000
-                instanceFollowRedirects = true
+            if (!expanded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable { expanded = true },
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Surface(
+                        modifier = Modifier.padding(10.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        tonalElevation = 3.dp
+                    ) {
+                        Text(
+                            text = "Tap to interact with map",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    tonalElevation = 3.dp
+                ) {
+                    TextButton(onClick = { expanded = false }) {
+                        Text("Collapse")
+                    }
+                }
             }
-            connection.inputStream.use { input ->
-                BitmapFactory.decodeStream(input)
-                    ?: throw IllegalStateException("Bitmap decode failed")
-            }.also {
-                connection.disconnect()
-            }
-        }.fold(
-            onSuccess = { ReviewBitmapState.Ready(it) },
-            onFailure = { ReviewBitmapState.Error }
-        )
+        }
     }
 }
 
 private sealed class ReviewBitmapState {
     object Loading : ReviewBitmapState()
-    object Error : ReviewBitmapState()
     data class Ready(val bitmap: Bitmap) : ReviewBitmapState()
+    object Error : ReviewBitmapState()
 }
 
 @Composable
-private fun ApprovalMiniChip(label: String, value: String) {
-    AssistChip(onClick = {}, label = { Text("$label: $value") })
+private fun rememberNetworkBitmap(imageUrl: String, authHeader: String?): State<ReviewBitmapState> = produceState<ReviewBitmapState>(
+    initialValue = ReviewBitmapState.Loading,
+    key1 = imageUrl,
+    key2 = authHeader
+) {
+    value = ReviewBitmapState.Loading
+    withContext(Dispatchers.IO) {
+        try {
+            val url = URL(imageUrl)
+            val connection = url.openConnection() as HttpURLConnection
+            authHeader?.let { connection.setRequestProperty("Authorization", it) }
+            connection.connectTimeout = 10000
+            connection.readTimeout = 10000
+            connection.connect()
+            
+            if (connection.responseCode == 200) {
+                val bitmap = BitmapFactory.decodeStream(connection.inputStream)
+                value = if (bitmap != null) ReviewBitmapState.Ready(bitmap) else ReviewBitmapState.Error
+            } else {
+                value = ReviewBitmapState.Error
+            }
+        } catch (e: Exception) {
+            value = ReviewBitmapState.Error
+        }
+    }
 }
 
 private fun visibleForBranchManager(onboarding: CustomerOnboardingDto, user: User?): Boolean {
@@ -883,21 +972,6 @@ private fun CustomerOnboardingDto.businessTypeLabel(): String = when (businessTy
     else -> "Not captured"
 }
 
-private fun CustomerOnboardingDto.evidenceReadinessLabel(): String {
-    val available = evidencesCount ?: evidences.size
-    return if (available > 0) "Ready" else "Open review"
-}
-
-private fun CustomerOnboardingDto.locationReadinessLabel(): String {
-    val available = gpsVerificationsCount ?: gpsVerifications.size
-    return if (available > 0) "Ready" else "Open review"
-}
-
-private fun CustomerOnboardingDto.guarantorReadinessLabel(): String {
-    val available = guarantorsCount ?: guarantors.size
-    return if (available > 0) "Ready" else "Open review"
-}
-
 private fun String?.labelFromCode(): String = this
     ?.replace("_", " ")
     ?.trim()
@@ -905,6 +979,32 @@ private fun String?.labelFromCode(): String = this
     ?.filter { it.isNotBlank() }
     ?.joinToString(" ") { word -> word.replaceFirstChar { it.titlecase() } }
     ?: "Not captured"
+
+private fun resolveEvidenceUrl(rawUrl: String): String {
+    if (rawUrl.startsWith("http")) return rawUrl
+    return "${CreditOpsApi.BASE_URL.replace("/api/v1/", "")}$rawUrl"
+}
+
+private fun launchVisitNavigation(
+    context: Context,
+    latitude: Double,
+    longitude: Double
+) {
+    val googleMapsNavigation = Intent(
+        Intent.ACTION_VIEW,
+        Uri.parse("google.navigation:q=$latitude,$longitude&mode=d")
+    ).apply {
+        setPackage("com.google.android.apps.maps")
+    }
+
+    val fallbackMap = Intent(
+        Intent.ACTION_VIEW,
+        Uri.parse("geo:$latitude,$longitude?q=$latitude,$longitude")
+    )
+
+    runCatching { context.startActivity(googleMapsNavigation) }
+        .recoverCatching { context.startActivity(fallbackMap) }
+}
 
 private fun formatCoordinate(value: Double?): String = value?.let { String.format("%.6f", it) } ?: "not captured"
 

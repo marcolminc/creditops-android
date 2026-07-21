@@ -363,7 +363,7 @@ data class OnboardingGuarantorDto(
 data class OnboardingEvidenceDto(
     val id: Int? = null,
     @SerializedName("evidence_type") val evidenceType: String? = null,
-    @SerializedName("file_url") val fileUrl: String? = null,
+    @SerializedName(value = "file_url", alternate = ["url", "download_url", "path", "file_path"]) val fileUrl: String? = null,
     @SerializedName("client_uuid") val clientUuid: String? = null
 )
 

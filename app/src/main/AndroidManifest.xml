@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -16,10 +20,14 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Neumorph">
+
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="AIzaSyCxwZGKPF6zegvfPLpmFRaKJuhGfSyxOgs" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="@string/app_name"
             android:theme="@style/Theme.Neumorph"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -30,7 +38,7 @@
         </activity>
 
         <activity
-            android:name=".ui.connectionlost.ConnectionLostActivity"
+            android:name="com.marcolminc.creditops.ui.connectionlost.ConnectionLostActivity"
             android:exported="false"
             android:theme="@style/Theme.Neumorph" />
 
