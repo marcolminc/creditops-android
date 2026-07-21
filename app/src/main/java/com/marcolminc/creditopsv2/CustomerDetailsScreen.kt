@@ -22,7 +22,8 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun CustomerDetailsScreen(
     customer: CustomerItemData,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNewLoan: (CustomerItemData) -> Unit = {}
 ) {
     val isDark = isSystemInDarkTheme()
     val scrollState = rememberScrollState()
@@ -105,7 +106,7 @@ fun CustomerDetailsScreen(
             }
 
             Button(
-                onClick = { /* New Loan */ },
+                onClick = { onNewLoan(customer) },
                 modifier = Modifier.weight(1.2f).height(56.dp),
                 shape = RoundedCornerShape(28.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryTeal)

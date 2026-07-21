@@ -389,6 +389,56 @@ data class GpsVerificationDto(
     @SerializedName("verification_status") val verificationStatus: String? = null
 )
 
+// ---------- Loans ----------
+
+data class LoanApplicationRequest(
+    @SerializedName("client_uuid") val clientUuid: String,
+    @SerializedName("customer_id") val customerId: Int,
+    @SerializedName("principal_amount") val principalAmount: Double,
+    @SerializedName("interest_amount") val interestAmount: Double? = null,
+    @SerializedName("repayment_cycle") val repaymentCycle: String,
+    @SerializedName("term_days") val termDays: Int,
+    val notes: String? = null
+)
+
+data class LoanEligibilityDto(
+    @SerializedName("customer_id") val customerId: Int? = null,
+    @SerializedName("customer_name") val customerName: String? = null,
+    @SerializedName("business_type") val businessType: String? = null,
+    @SerializedName("profile_completeness_percent") val profileCompletenessPercent: Double? = null,
+    val classification: String? = null,
+    @SerializedName("eligible_for_application") val eligibleForApplication: Boolean? = null,
+    @SerializedName("loan_readiness") val loanReadiness: String? = null,
+    @SerializedName("manager_review_required") val managerReviewRequired: Boolean? = null,
+    @SerializedName("block_reason") val blockReason: String? = null,
+    @SerializedName("missing_items") val missingItems: List<String> = emptyList()
+) {
+    fun isBlocked(): Boolean = eligibleForApplication == false || loanReadiness == "block_loan_application"
+    fun needsManagerReview(): Boolean = managerReviewRequired == true || loanReadiness == "requires_manager_review"
+}
+
+data class LoanDto(
+    val id: Int? = null,
+    @SerializedName("client_uuid") val clientUuid: String? = null,
+    @SerializedName("customer_id") val customerId: Int? = null,
+    @SerializedName("customer_name") val customerName: String? = null,
+    val customer: CustomerDto? = null,
+    @SerializedName("principal_amount") val principalAmount: Double? = null,
+    @SerializedName("interest_amount") val interestAmount: Double? = null,
+    @SerializedName(value = "total_amount", alternate = ["total_payable", "payable_amount"]) val totalAmount: Double? = null,
+    @SerializedName(value = "outstanding_balance", alternate = ["balance", "remaining_balance"]) val outstandingBalance: Double? = null,
+    @SerializedName("repayment_cycle") val repaymentCycle: String? = null,
+    @SerializedName("term_days") val termDays: Int? = null,
+    val status: String? = null,
+    val notes: String? = null,
+    @SerializedName(value = "applied_at", alternate = ["created_at"]) val appliedAt: String? = null,
+    @SerializedName("approved_at") val approvedAt: String? = null,
+    @SerializedName("disbursed_at") val disbursedAt: String? = null
+) {
+    fun displayCustomer(): String = customer?.displayName() ?: customerName ?: "Customer #${customerId ?: "-"}"
+    fun resolvedTotal(): Double = totalAmount ?: ((principalAmount ?: 0.0) + (interestAmount ?: 0.0))
+}
+
 // ---------- Collections / dashboard ----------
 
 data class DueScheduleResponse(
@@ -483,6 +533,12 @@ private val creditOpsGson = Gson()
 fun parseCustomersPayload(payload: JsonElement?): List<CustomerDto> {
     return payload.extractLaravelDataItems().mapNotNull { item ->
         runCatching { creditOpsGson.fromJson(item, CustomerDto::class.java) }.getOrNull()
+    }
+}
+
+fun parseLoansPayload(payload: JsonElement?): List<LoanDto> {
+    return payload.extractLaravelDataItems().mapNotNull { item ->
+        runCatching { creditOpsGson.fromJson(item, LoanDto::class.java) }.getOrNull()
     }
 }
 

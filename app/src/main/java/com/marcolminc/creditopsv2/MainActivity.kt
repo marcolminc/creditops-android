@@ -46,6 +46,10 @@ class MainActivity : ComponentActivity() {
             var lastMainScreen by rememberSaveable { mutableStateOf(Screen.Dashboard) }
             var loggedInUser by remember { mutableStateOf(sessionManager.getUser()) }
             var selectedCustomer by remember { mutableStateOf<CustomerItemData?>(null) }
+            var loanApplicationCustomer by remember { mutableStateOf<CustomerItemData?>(null) }
+            var fieldOfficerLoans by remember { mutableStateOf<List<LoanDto>>(emptyList()) }
+            var fieldOfficerLoansLoaded by remember { mutableStateOf(false) }
+            var fieldOfficerLoansSearchVisible by remember { mutableStateOf(false) }
             var selectedOnboardingDraft by remember { mutableStateOf<CustomerOnboardingDto?>(null) }
             var selectedSysAdminUser by remember { mutableStateOf<SysAdminUserUi?>(null) }
             var sysAdminUsersRefreshKey by remember { mutableIntStateOf(0) }
@@ -99,6 +103,9 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(currentScreen) {
                 if (isMainScreen) {
                     lastMainScreen = currentScreen
+                }
+                if (currentScreen != Screen.Loans) {
+                    fieldOfficerLoansSearchVisible = false
                 }
             }
 
@@ -166,6 +173,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val logoutAction = {
+                fieldOfficerLoans = emptyList()
+                fieldOfficerLoansLoaded = false
+                fieldOfficerLoansSearchVisible = false
                 loggedInUser = null
                 currentScreen = Screen.Login
             }
@@ -288,12 +298,25 @@ class MainActivity : ComponentActivity() {
                                         onToggleTheme = toggleThemeAction,
                                         onNavigateTo = navigateToAction,
                                         showActions = currentScreen !in listOf(
+                                            Screen.Loans,
                                             Screen.SysAdminUsers,
                                             Screen.SysAdminDevices,
                                             Screen.SysAdminAudits
                                         ),
                                         customActions = {
                                             when (currentScreen) {
+                                                Screen.Loans -> {
+                                                    IconButton(onClick = {
+                                                        fieldOfficerLoansSearchVisible = !fieldOfficerLoansSearchVisible
+                                                    }) {
+                                                        Icon(
+                                                            imageVector = if (fieldOfficerLoansSearchVisible) Icons.Default.Close else Icons.Default.Search,
+                                                            contentDescription = if (fieldOfficerLoansSearchVisible) "Close loan search" else "Search loans",
+                                                            tint = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                }
+
                                                 Screen.SysAdminUsers -> {
                                                     IconButton(onClick = {
                                                         sysAdminUsersSearchVisible =
@@ -473,7 +496,11 @@ class MainActivity : ComponentActivity() {
                                             selectedCustomer?.let { customer ->
                                                 CustomerDetailsScreen(
                                                     customer = customer,
-                                                    onBack = { currentScreen = Screen.Customers }
+                                                    onBack = { currentScreen = Screen.Customers },
+                                                    onNewLoan = { selected ->
+                                                        loanApplicationCustomer = selected
+                                                        currentScreen = Screen.Loans
+                                                    }
                                                 )
                                             } ?: PlaceholderScreen("No customer selected")
                                         }
@@ -491,7 +518,16 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
 
-                                        Screen.Loans -> PlaceholderScreen("Loans")
+                                        Screen.Loans -> FieldOfficerLoansScreen(
+                                            initialCustomer = loanApplicationCustomer,
+                                            onInitialCustomerHandled = { loanApplicationCustomer = null },
+                                            externalRefreshKey = globalNetworkRetryKey,
+                                            loans = fieldOfficerLoans,
+                                            onLoansChanged = { fieldOfficerLoans = it },
+                                            isInitiallyLoaded = fieldOfficerLoansLoaded,
+                                            onLoaded = { fieldOfficerLoansLoaded = true },
+                                            searchVisible = fieldOfficerLoansSearchVisible
+                                        )
                                         Screen.Reports -> PlaceholderScreen("Reports")
                                         Screen.ResetPassword -> ResetPasswordScreen(onBack = {
                                             currentScreen = lastMainScreen

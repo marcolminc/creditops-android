@@ -52,7 +52,8 @@ interface CreditOpsApi {
         @Header("Authorization") authorization: String,
         @Query("per_page") perPage: Int = 30,
         @Query("page") page: Int = 1,
-        @Query("search") search: String? = null
+        @Query("search") search: String? = null,
+        @Query("status") status: String? = null
     ): Response<JsonElement>
 
     @GET("customer-onboardings")
@@ -139,6 +140,29 @@ interface CreditOpsApi {
         @Path("customerOnboarding") onboardingId: Int,
         @Body request: GpsVerificationRequest
     ): Response<ApiDataResponse<GpsVerificationDto>>
+
+    @GET("loans")
+    suspend fun loans(
+        @Header("Authorization") authorization: String,
+        @Query("status") status: String? = null,
+        @Query("customer_id") customerId: Int? = null,
+        @Query("repayment_cycle") repaymentCycle: String? = null,
+        @Query("search") search: String? = null,
+        @Query("per_page") perPage: Int = 30,
+        @Query("page") page: Int = 1
+    ): Response<JsonElement>
+
+    @POST("customers/{customer}/loan-eligibility-check")
+    suspend fun customerLoanEligibility(
+        @Header("Authorization") authorization: String,
+        @Path("customer") customerId: Int
+    ): Response<ApiDataResponse<LoanEligibilityDto>>
+
+    @POST("loans")
+    suspend fun createLoan(
+        @Header("Authorization") authorization: String,
+        @Body request: LoanApplicationRequest
+    ): Response<ApiDataResponse<LoanDto>>
 
     @GET("collections/due-schedule")
     suspend fun dueSchedule(
