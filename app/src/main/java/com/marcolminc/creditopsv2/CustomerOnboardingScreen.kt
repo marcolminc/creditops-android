@@ -24,11 +24,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -204,6 +201,20 @@ class OnboardingDraftLocalStore(context: Context) {
         }
     }
 
+    fun reconcileWithActiveCustomers(customers: List<CustomerDto>) {
+        val activePhones = customers.mapNotNull { it.phone }.toSet()
+        val activeIds = customers.mapNotNull { it.id }.toSet()
+        val keys = prefs.getStringSet("draft_keys", emptySet()).orEmpty().toList()
+
+        keys.forEach { key ->
+            val phone = get(key, "phone")
+            val serverId = key.toIntOrNull() ?: get(key, "serverId")?.toIntOrNull()
+            if (activePhones.contains(phone) || (serverId != null && activeIds.contains(serverId))) {
+                removeDraft(key)
+            }
+        }
+    }
+
     fun localDrafts(): List<CustomerOnboardingDto> {
         val keys = prefs.getStringSet("draft_keys", emptySet()).orEmpty()
         return keys.mapNotNull { key ->
@@ -322,6 +333,7 @@ fun CustomerOnboardingScreen(
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
+    val sectionErrors = remember(localKey) { mutableStateMapOf<OnboardingSection, String?>() }
     var retryOverlay by remember { mutableStateOf<RateLimitOverlayState?>(null) }
     var retryCountdownSeconds by remember { mutableStateOf(0) }
     val sectionStatuses = remember(localKey) { mutableStateMapOf<OnboardingSection, SectionSaveStatus>() }
@@ -379,6 +391,7 @@ fun CustomerOnboardingScreen(
 
     fun setSectionStatus(section: OnboardingSection, status: SectionSaveStatus, message: String? = null) {
         sectionStatuses[section] = status
+        sectionErrors[section] = message
         listOfNotNull(localKey, clientUuid, existingDraft?.clientUuid, savedOnboardingId?.toString()).distinct().forEach { key ->
             cache.put(key, "section.${section.name}.status", status.name)
             cache.put(key, "section.${section.name}.error", message)
@@ -388,7 +401,7 @@ fun CustomerOnboardingScreen(
     fun selectSection(section: OnboardingSection) {
         currentSection = section
         successMessage = null
-        errorMessage = cache.firstNonBlank(localLookupKeys, "section.${section.name}.error")?.takeIf { statusOf(section) == SectionSaveStatus.SyncFailed }
+        errorMessage = null
     }
 
     fun buildDraftRequest(includeLocation: Boolean): CustomerOnboardingDraftRequest = CustomerOnboardingDraftRequest(
@@ -799,57 +812,51 @@ fun CustomerOnboardingScreen(
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching {
             val root = JsonParser.parseString(raw)
-            if (!root.isJsonObject) return@runCatching listOf(raw.take(1600))
+            if (!root.isJsonObject) return@runCatching emptyList<String>()
             val obj = root.asJsonObject
             val lines = mutableListOf<String>()
-            obj.get("message")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }?.let { lines += it }
-            obj.getAsJsonObject("errors")?.entrySet()?.forEach { entry ->
-                val field = entry.key
-                val value = entry.value
-                when {
-                    value.isJsonArray -> value.asJsonArray.forEach { item ->
-                        if (item.isJsonPrimitive) lines += "$field: ${item.asString}"
+            val errorsObj = obj.getAsJsonObject("errors")
+            if (errorsObj != null) {
+                errorsObj.entrySet().forEach { entry ->
+                    val field = entry.key
+                    val value = entry.value
+                    when {
+                        value.isJsonArray -> value.asJsonArray.forEach { item ->
+                            if (item.isJsonPrimitive) lines += "$field: ${item.asString}"
+                        }
+                        value.isJsonPrimitive -> lines += "$field: ${value.asString}"
                     }
-                    value.isJsonPrimitive -> lines += "$field: ${value.asString}"
                 }
+            } else {
+                obj.get("message")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }?.let { lines += it }
             }
-            if (lines.isEmpty()) listOf(raw.take(1600)) else lines.distinct()
-        }.getOrElse { listOf(raw.take(1600)) }
+            lines.distinct()
+        }.getOrElse { emptyList() }
     }
 
     fun friendlyApiError(code: Int, raw: String? = null, action: String = "Request"): String {
         val details = apiErrorDetails(raw)
-        val heading = when (code) {
-            401 -> "Your session has expired while running: $action. Please sign in again, then continue this saved draft."
-            403 -> "$action failed: you do not have permission."
-            422 -> "$action failed validation."
-            429 -> "$action is temporarily paused because there are too many requests. Wait for the countdown, then retry."
-            in 500..599 -> "$action failed because the server is unavailable. Your draft remains saved on this device."
-            else -> "$action failed with HTTP $code."
+        return when (code) {
+            401 -> "Session expired. Please sign in again."
+            403 -> "You don't have permission to perform this action."
+            422 -> if (details.isNotEmpty()) details.joinToString("\n") { "• $it" } else "Some information is missing or invalid."
+            429 -> "Too many requests. Please wait a moment."
+            in 500..599 -> "Server error. Your progress is saved on this device."
+            else -> "Connection issue ($code). Please try again."
         }
-        return buildString {
-            append(heading)
-            if (details.isNotEmpty()) {
-                append("\n\nServer details:\n")
-                details.forEach { append("• ").append(it).append('\n') }
-            }
-            if (!raw.isNullOrBlank()) {
-                append("\nRaw response:\n")
-                append(raw.take(2000))
-            }
-        }.trim()
     }
 
     fun localFailure(action: String, e: Throwable): String {
-        return "$action failed locally: ${e.javaClass.simpleName}: ${e.message ?: "No extra message"}"
+        return "$action failed locally. Your progress is saved on this device."
     }
 
     suspend fun persistDraftAndSection(): Boolean {
         cacheCurrentState()
         var serverSyncHadError = false
-        fun registerSyncError(message: String) {
+        fun registerSyncError(message: String, affectedSection: OnboardingSection = currentSection) {
             serverSyncHadError = true
             errorMessage = message
+            sectionErrors[affectedSection] = message
         }
 
         val authHeader = sessionManager.getAuthHeader()
@@ -897,11 +904,15 @@ fun CustomerOnboardingScreen(
                     )
                     if (!gpsResponse.isSuccessful) {
                         val raw = gpsResponse.errorBody()?.string()
-                        errorMessage = friendlyApiError(gpsResponse.code(), raw, "Syncing $type GPS")
+                        val msg = friendlyApiError(gpsResponse.code(), raw, "Syncing $type GPS")
+                        sectionErrors[OnboardingSection.LocationGps] = msg
+                        errorMessage = msg
                         false
                     } else true
                 }.getOrElse { e ->
-                    errorMessage = localFailure("Syncing $type GPS", e)
+                    val msg = localFailure("Syncing $type GPS", e)
+                    sectionErrors[OnboardingSection.LocationGps] = msg
+                    errorMessage = msg
                     false
                 }
                 return r
@@ -909,7 +920,7 @@ fun CustomerOnboardingScreen(
             return true
         }
 
-        if (currentSection == OnboardingSection.LocationGps || statusOf(OnboardingSection.LocationGps) != SectionSaveStatus.Synced) {
+        if (currentSection == OnboardingSection.LocationGps) {
             if (!saveCustomerGps("customer_home", homeLatitude, homeLongitude, homeAccuracyM)) allSubSyncSucceeded = false
             if (!saveCustomerGps("customer_business", businessLatitude, businessLongitude, businessAccuracyM)) allSubSyncSucceeded = false
         }
@@ -947,7 +958,9 @@ fun CustomerOnboardingScreen(
             )
             if (!r.isSuccessful) {
                 val raw = r.errorBody()?.string()
-                errorMessage = friendlyApiError(r.code(), raw, "Saving guarantor $position")
+                val msg = friendlyApiError(r.code(), raw, "Saving guarantor $position")
+                sectionErrors[OnboardingSection.Guarantors] = msg
+                errorMessage = msg
                 return g to false
             }
             val saved = r.body()?.data
@@ -974,11 +987,15 @@ fun CustomerOnboardingScreen(
                             )
                             if (!gpsResponse.isSuccessful) {
                                 val raw = gpsResponse.errorBody()?.string()
-                                errorMessage = friendlyApiError(gpsResponse.code(), raw, "Syncing guarantor $position $type GPS")
+                                val msg = friendlyApiError(gpsResponse.code(), raw, "Syncing guarantor $position $type GPS")
+                                sectionErrors[OnboardingSection.Guarantors] = msg
+                                errorMessage = msg
                                 false
                             } else true
                         }.getOrElse { e ->
-                            errorMessage = localFailure("Syncing guarantor $position $type GPS", e)
+                            val msg = localFailure("Syncing guarantor $position $type GPS", e)
+                            sectionErrors[OnboardingSection.Guarantors] = msg
+                            errorMessage = msg
                             false
                         }
                     }
@@ -991,7 +1008,7 @@ fun CustomerOnboardingScreen(
             return withId to gpsOk
         }
 
-        if (isBusinessCustomer() && (currentSection == OnboardingSection.Guarantors || statusOf(OnboardingSection.Guarantors) != SectionSaveStatus.Synced)) {
+        if (isBusinessCustomer() && currentSection == OnboardingSection.Guarantors) {
             val (g1, ok1) = saveGuarantor(1, guarantor1)
             guarantor1 = g1
             if (!ok1) allSubSyncSucceeded = false
@@ -1013,20 +1030,31 @@ fun CustomerOnboardingScreen(
             try {
                 val validationErrors = if (moveNext) sectionValidationErrors(sectionBeingSaved) else emptyList()
                 if (validationErrors.isNotEmpty()) {
-                    setSectionStatus(sectionBeingSaved, SectionSaveStatus.LocalSaved, validationErrors.joinToString("\n"))
-                    errorMessage = validationErrors.joinToString("\n")
+                    val joinedErrors = validationErrors.joinToString("\n")
+                    setSectionStatus(sectionBeingSaved, SectionSaveStatus.LocalSaved, joinedErrors)
+                    errorMessage = joinedErrors
                     return@launch
                 }
                 setSectionStatus(sectionBeingSaved, SectionSaveStatus.LocalSaved)
                 val synced = persistDraftAndSection()
                 if (synced) {
-                    setSectionStatus(sectionBeingSaved, SectionSaveStatus.Synced)
+                    setSectionStatus(sectionBeingSaved, SectionSaveStatus.Synced, null)
                     successMessage = if (savedOnboardingId == null) "Section saved on this device." else "Section saved and synced."
+                    if (moveNext) selectSection(nextSection())
                 } else {
-                    setSectionStatus(sectionBeingSaved, SectionSaveStatus.SyncFailed, errorMessage)
+                    // Only update the status of the section that actually failed
+                    val currentError = sectionErrors[sectionBeingSaved] ?: errorMessage
+                    setSectionStatus(sectionBeingSaved, SectionSaveStatus.SyncFailed, currentError)
+                    
                     successMessage = "Section saved on this device. Sync issue is kept on this section for review."
+                    // In case of error, prevent the section from saving and continuing to the next section
+                    // We already set successMessage above, but let's clear it if we want to be strict about errors
+                    if (moveNext) {
+                        // Stay on current section to fix errors
+                        errorMessage = currentError
+                        successMessage = null
+                    }
                 }
-                if (moveNext) selectSection(nextSection())
             } catch (e: Exception) {
                 val details = localFailure("Saving section", e)
                 setSectionStatus(sectionBeingSaved, SectionSaveStatus.SyncFailed, details)
@@ -1474,42 +1502,61 @@ fun CustomerOnboardingScreen(
                 OnboardingSection.ReviewSubmit -> ReviewSubmitSection(checklist = buildChecklist(), onSubmit = { submitForReview() }, isSubmitting = isSubmitting)
             }
 
-            errorMessage?.let { MessageCard(text = it, error = true) }
+            val currentSectionError = remember(currentSection, sectionStatuses.size, errorMessage, sectionErrors.size) {
+                // Only show persistent section errors if the section is actually in SyncFailed state.
+                // This prevents old errors from resurfacing if a section was later fixed/synced.
+                val persistentError = sectionErrors[currentSection].takeIf { statusOf(currentSection) == SectionSaveStatus.SyncFailed }
+                persistentError ?: errorMessage?.takeIf { !isSaving && !isSubmitting }
+            }
+
+            currentSectionError?.let { MessageCard(text = it, error = true) }
             successMessage?.let { MessageCard(text = it, error = false) }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { if (currentSection == OnboardingSection.CustomerDetails) saveAndClose() else selectSection(previousSection()) },
                     enabled = !isSaving && !isSubmitting,
-                    modifier = Modifier.weight(0.9f).height(56.dp),
-                    shape = RoundedCornerShape(18.dp)
-                ) { Text(if (currentSection == OnboardingSection.CustomerDetails) "Save & Close" else "Back", fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.weight(0.8f).height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) {
+                    if (currentSection == OnboardingSection.CustomerDetails) {
+                        Text("Save & Close", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Back", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
 
                 OutlinedButton(
                     onClick = { saveSection(moveNext = false) },
                     enabled = !isSaving && !isSubmitting,
-                    modifier = Modifier.weight(0.9f).height(56.dp),
-                    shape = RoundedCornerShape(18.dp)
+                    modifier = Modifier.weight(0.7f).height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
                     Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Save", fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Save", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
 
                 Button(
                     onClick = { if (currentSection == OnboardingSection.ReviewSubmit) submitForReview() else saveSection(moveNext = true) },
                     enabled = !isSaving && !isSubmitting,
-                    modifier = Modifier.weight(1.4f).height(56.dp),
-                    shape = RoundedCornerShape(18.dp)
+                    modifier = Modifier.weight(1.3f).height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     if (isSaving || isSubmitting) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Saving...")
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Saving...", style = MaterialTheme.typography.labelMedium)
                     } else {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (currentSection == OnboardingSection.ReviewSubmit) "Submit" else "Save & Continue", fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        val btnText = if (currentSection == OnboardingSection.ReviewSubmit) "Submit" else "Save & Continue"
+                        Text(btnText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                 }
             }

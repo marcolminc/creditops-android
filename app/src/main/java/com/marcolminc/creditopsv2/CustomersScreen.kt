@@ -85,6 +85,7 @@ fun CustomersScreen(
 
             if (customerResponse.isSuccessful) {
                 val apiCustomers = parseCustomersPayload(customerResponse.body())
+                draftLocalStore.reconcileWithActiveCustomers(apiCustomers)
                 hasMoreCustomers = hasMoreLaravelPages(customerResponse.body())
                 customerPage = 1
                 customers.clear()
@@ -129,10 +130,16 @@ fun CustomersScreen(
                 onboardingDrafts.addAll(remoteDrafts)
                 val remoteIds = remoteDrafts.mapNotNull { it.id }.toSet()
                 val remoteClientUuids = remoteDrafts.mapNotNull { it.clientUuid }.toSet()
+                val activePhones = customers.mapNotNull { it.phone }.toSet()
+                val activeIds = customers.mapNotNull { it.id }.toSet()
+
                 onboardingDrafts.addAll(localDrafts.filter { draft ->
                     val id = draft.id
                     val uuid = draft.clientUuid
-                    (id == null || id !in remoteIds) && (uuid == null || uuid !in remoteClientUuids)
+                    val phone = draft.phone
+                    val notRemote = (id == null || id !in remoteIds) && (uuid == null || uuid !in remoteClientUuids)
+                    val notActive = (phone == null || phone !in activePhones) && (id == null || id !in activeIds)
+                    notRemote && notActive
                 })
             } else {
                 onboardingDrafts.clear()
