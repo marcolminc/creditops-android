@@ -48,6 +48,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.rememberCameraPositionState
+import com.google.maps.android.compose.rememberMarkerState
 import com.google.gson.JsonParser
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1828,8 +1836,20 @@ private fun LocationSection(
     onCaptureBusiness: () -> Unit
 ) {
     SectionCard(title = "Location / GPS") {
-        LocationCaptureRow("Customer home", homeLatitude != null && homeLongitude != null, homeAccuracyM, onCaptureHome)
-        LocationCaptureRow(if (businessType == "employment") "Workplace" else "Business location", businessLatitude != null && businessLongitude != null, businessAccuracyM, onCaptureBusiness)
+        LocationCaptureRow(
+            title = "Customer home",
+            latitude = homeLatitude,
+            longitude = homeLongitude,
+            accuracyM = homeAccuracyM,
+            onCapture = onCaptureHome
+        )
+        LocationCaptureRow(
+            title = if (businessType == "employment") "Workplace" else "Business location",
+            latitude = businessLatitude,
+            longitude = businessLongitude,
+            accuracyM = businessAccuracyM,
+            onCapture = onCaptureBusiness
+        )
     }
 }
 
@@ -1874,9 +1894,24 @@ private fun GuarantorEditor(
     SimpleTextField(guarantor.workplaceAddress, { onChange(guarantor.copy(workplaceAddress = it)) }, "Workplace / business landmark", "Kariakoo", onNext = onNext)
     SimpleTextField(guarantor.collateralDescription, { onChange(guarantor.copy(collateralDescription = it)) }, "Collateral description", "Shop inventory", onNext = onNext)
     SimpleTextField(guarantor.collateralValue, { onChange(guarantor.copy(collateralValue = it)) }, "Collateral estimated value", "500000", KeyboardType.Number, onNext = onNext)
-    LocationCaptureRow("Guarantor home GPS", guarantor.homeLatitude != null, guarantor.homeAccuracyM) { onCaptureLocation(LocationTarget("guarantor_home", position)) }
-    LocationCaptureRow("Guarantor workplace GPS", guarantor.workplaceLatitude != null, guarantor.workplaceAccuracyM) { onCaptureLocation(LocationTarget("guarantor_workplace", position)) }
-    LocationCaptureRow("Collateral location GPS", guarantor.collateralLatitude != null, guarantor.collateralAccuracyM) { onCaptureLocation(LocationTarget("collateral_location", position)) }
+    LocationCaptureRow(
+        title = "Guarantor home GPS",
+        latitude = guarantor.homeLatitude,
+        longitude = guarantor.homeLongitude,
+        accuracyM = guarantor.homeAccuracyM
+    ) { onCaptureLocation(LocationTarget("guarantor_home", position)) }
+    LocationCaptureRow(
+        title = "Guarantor workplace GPS",
+        latitude = guarantor.workplaceLatitude,
+        longitude = guarantor.workplaceLongitude,
+        accuracyM = guarantor.workplaceAccuracyM
+    ) { onCaptureLocation(LocationTarget("guarantor_workplace", position)) }
+    LocationCaptureRow(
+        title = "Collateral location GPS",
+        latitude = guarantor.collateralLatitude,
+        longitude = guarantor.collateralLongitude,
+        accuracyM = guarantor.collateralAccuracyM
+    ) { onCaptureLocation(LocationTarget("collateral_location", position)) }
 }
 
 @Composable
@@ -2051,18 +2086,109 @@ private fun SimpleTextField(
 }
 
 @Composable
-private fun LocationCaptureRow(title: String, captured: Boolean, accuracyM: Double?, onCapture: () -> Unit) {
-    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)) {
-        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(if (captured) Icons.Default.CheckCircle else Icons.Default.LocationOn, contentDescription = null, tint = if (captured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Text(if (captured) accuracyM?.let { "Location captured • ±${it.toInt()} m" } ?: "Location captured" else "Not captured yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
+private fun LocationCaptureRow(
+    title: String,
+    latitude: Double?,
+    longitude: Double?,
+    accuracyM: Double?,
+    onCapture: () -> Unit
+) {
+    val captured = latitude != null && longitude != null
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = if (captured) Icons.Default.CheckCircle else Icons.Default.LocationOn,
+                    contentDescription = null,
+                    tint = if (captured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (captured) {
+                            accuracyM?.let { "${latitude!!.formatCoordinate()}, ${longitude!!.formatCoordinate()} • ±${it.toInt()} m" }
+                                ?: "${latitude!!.formatCoordinate()}, ${longitude!!.formatCoordinate()}"
+                        } else {
+                            "Not captured yet"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                    )
+                }
+                OutlinedButton(onClick = onCapture, shape = RoundedCornerShape(14.dp)) {
+                    Text(if (captured) "Retake" else "Capture")
+                }
             }
-            OutlinedButton(onClick = onCapture, shape = RoundedCornerShape(14.dp)) { Text(if (captured) "Retake" else "Capture") }
+
+            if (captured) {
+                CapturedLocationPreview(
+                    latitude = latitude!!,
+                    longitude = longitude!!,
+                    title = title
+                )
+            }
         }
     }
 }
+
+@Composable
+private fun CapturedLocationPreview(
+    latitude: Double,
+    longitude: Double,
+    title: String
+) {
+    val target = remember(latitude, longitude) { LatLng(latitude, longitude) }
+    val cameraPositionState = rememberCameraPositionState {
+        position = CameraPosition.fromLatLngZoom(target, 16f)
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(170.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
+    ) {
+        GoogleMap(
+            modifier = Modifier.fillMaxSize(),
+            cameraPositionState = cameraPositionState,
+            properties = MapProperties(isMyLocationEnabled = false),
+            uiSettings = MapUiSettings(
+                compassEnabled = false,
+                indoorLevelPickerEnabled = false,
+                mapToolbarEnabled = false,
+                myLocationButtonEnabled = false,
+                rotationGesturesEnabled = false,
+                scrollGesturesEnabled = false,
+                tiltGesturesEnabled = false,
+                zoomControlsEnabled = false,
+                zoomGesturesEnabled = false
+            )
+        ) {
+            Marker(
+                state = rememberMarkerState(position = target),
+                title = title
+            )
+        }
+    }
+}
+
+private fun Double.formatCoordinate(): String = String.format(java.util.Locale.US, "%.6f", this)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
