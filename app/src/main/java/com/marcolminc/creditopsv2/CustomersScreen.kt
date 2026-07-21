@@ -74,6 +74,9 @@ fun CustomersScreen(
         }
 
         try {
+            val currentUser = sessionManager.getUser()
+            val currentOfficerId = currentUser?.takeIf { it.role.equals("fo", ignoreCase = true) }?.id
+
             val customerResponse = NetworkClient.api.customers(
                 authorization = authHeader,
                 perPage = 30,
@@ -117,6 +120,12 @@ fun CustomersScreen(
                 onboardingDrafts.clear()
                 val remoteDrafts = parseOnboardingDraftsPayload(draftResponse.body())
                     .filter { it.status?.lowercase() in setOf("draft", "returned", "submitted") }
+                    .filter { draft ->
+                        currentOfficerId == null || draft.officerId == null || draft.officerId == currentOfficerId
+                    }
+                if (!hasMoreLaravelPages(draftResponse.body())) {
+                    draftLocalStore.reconcileWithRemote(remoteDrafts)
+                }
                 onboardingDrafts.addAll(remoteDrafts)
                 val remoteIds = remoteDrafts.mapNotNull { it.id }.toSet()
                 val remoteClientUuids = remoteDrafts.mapNotNull { it.clientUuid }.toSet()

@@ -122,7 +122,11 @@ private data class GuarantorFormState(
 )
 
 class OnboardingDraftLocalStore(context: Context) {
-    private val prefs = context.getSharedPreferences("creditops_onboarding_drafts", Context.MODE_PRIVATE)
+    private val ownerId = SessionManager(context).getUser()?.id
+    private val prefs = context.getSharedPreferences(
+        ownerId?.let { "creditops_onboarding_drafts_user_$it" } ?: "creditops_onboarding_drafts_signed_out",
+        Context.MODE_PRIVATE
+    )
 
     fun get(key: String, field: String): String? = prefs.getString("$key.$field", null)
 
@@ -165,6 +169,33 @@ class OnboardingDraftLocalStore(context: Context) {
         prefs.edit().putStringSet("draft_keys", current).apply()
     }
 
+    fun setStatus(keys: Collection<String>, status: String) {
+        val editor = prefs.edit()
+        keys.filter { it.isNotBlank() }.forEach { key -> editor.putString("$key.status", status) }
+        editor.apply()
+    }
+
+    private fun removeDraft(key: String) {
+        val current = prefs.getStringSet("draft_keys", emptySet()).orEmpty().toMutableSet()
+        current.remove(key)
+        val editor = prefs.edit().putStringSet("draft_keys", current)
+        prefs.all.keys.filter { it.startsWith("$key.") }.forEach(editor::remove)
+        editor.apply()
+    }
+
+    fun reconcileWithRemote(remoteDrafts: List<CustomerOnboardingDto>) {
+        val remoteIds = remoteDrafts.mapNotNull { it.id }.toSet()
+        val remoteClientUuids = remoteDrafts.mapNotNull { it.clientUuid }.toSet()
+        val keys = prefs.getStringSet("draft_keys", emptySet()).orEmpty().toList()
+
+        keys.forEach { key ->
+            val serverId = key.toIntOrNull() ?: get(key, "serverId")?.toIntOrNull()
+            val isSynced = serverId != null
+            val stillRemote = serverId in remoteIds || key in remoteClientUuids
+            if (isSynced && !stillRemote) removeDraft(key)
+        }
+    }
+
     fun localDrafts(): List<CustomerOnboardingDto> {
         val keys = prefs.getStringSet("draft_keys", emptySet()).orEmpty()
         return keys.mapNotNull { key ->
@@ -176,8 +207,8 @@ class OnboardingDraftLocalStore(context: Context) {
             val businessName = get(key, "businessName")?.takeIf { it.isNotBlank() }
             if (name == null && phone == null && businessName == null && businessType == "draft") return@mapNotNull null
             CustomerOnboardingDto(
-                id = key.toIntOrNull(),
-                status = "draft",
+                id = key.toIntOrNull() ?: serverIdForLocalKey?.toIntOrNull(),
+                status = get(key, "status")?.takeIf { it.isNotBlank() } ?: "draft",
                 clientUuid = if (key.toIntOrNull() == null) key else null,
                 fullName = name,
                 phone = phone,
@@ -481,6 +512,7 @@ fun CustomerOnboardingScreen(
         keys.forEach { key ->
             cache.markDraftKey(key)
             if (savedOnboardingId != null && key == clientUuid) cache.put(key, "serverId", savedOnboardingId?.toString())
+            cache.put(key, "status", cache.get(key, "status")?.takeIf { it.isNotBlank() } ?: existingDraft?.status ?: "draft")
             cache.put(key, "fullName", fullName)
             cache.put(key, "phone", phone)
             cache.put(key, "gender", gender)
@@ -1308,6 +1340,10 @@ fun CustomerOnboardingScreen(
                     NetworkClient.api.submitCustomerOnboarding(authHeader, id)
                 }
                 if (response.isSuccessful) {
+                    cache.setStatus(
+                        listOfNotNull(localKey, clientUuid, existingDraft?.clientUuid, id.toString()).distinct(),
+                        "submitted"
+                    )
                     successMessage = "Submitted for review."
                     onCreated()
                 } else {

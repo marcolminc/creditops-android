@@ -122,6 +122,11 @@ fun BranchManagerDashboard(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
 
+        BranchManagerGreetingRow(
+            managerName = user.name,
+            branchName = branchName
+        )
+
         Text(
             text = when {
                 state.loading -> "Loading live branch metrics..."
@@ -338,6 +343,33 @@ private fun BranchManagerPlaceholderScreen(
     }
 }
 
+@Composable
+private fun BranchManagerGreetingRow(
+    managerName: String,
+    branchName: String
+) {
+    val firstName = managerName
+        .trim()
+        .substringBefore(" ")
+        .ifBlank { "Manager" }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = "Welcome, $firstName",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Text(
+            text = "$branchName Branch Manager",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
 @Composable
 private fun BranchMetricRing(
     label: String,
