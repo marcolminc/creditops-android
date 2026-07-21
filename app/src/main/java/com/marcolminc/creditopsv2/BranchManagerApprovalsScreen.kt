@@ -30,6 +30,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Message
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -62,6 +65,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -69,15 +73,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapType
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.rememberCameraPositionState
+import com.google.maps.android.compose.rememberMarkerState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -99,7 +103,11 @@ fun BranchManagerApprovalsScreen() {
     var successMessage by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var approvingId by remember { mutableStateOf<Int?>(null) }
+    var customersLoading by remember { mutableStateOf(true) }
+    var customersError by remember { mutableStateOf<String?>(null) }
+    var selectedCustomer by remember { mutableStateOf<CustomerDto?>(null) }
 
+    val branchCustomers = remember { mutableStateListOf<CustomerDto>() }
     val submittedOnboardings = remember { mutableStateListOf<CustomerOnboardingDto>() }
     val expandedDetails = remember { mutableStateMapOf<Int, CustomerOnboardingDto>() }
     val loadingDetails = remember { mutableStateMapOf<Int, Boolean>() }
@@ -144,6 +152,42 @@ fun BranchManagerApprovalsScreen() {
             errorMessage = "Submitted onboardings could not load. Check connection and retry."
         } finally {
             isLoading = false
+        }
+    }
+
+    LaunchedEffect(refreshKey) {
+        val auth = sessionManager.getAuthHeader()
+        if (auth == null) {
+            customersLoading = false
+            customersError = "Please sign in again to load branch customers."
+            branchCustomers.clear()
+            return@LaunchedEffect
+        }
+
+        customersLoading = true
+        customersError = null
+        try {
+            val response = NetworkClient.api.customers(
+                authorization = auth,
+                perPage = 100,
+                page = 1
+            )
+            if (response.isSuccessful) {
+                branchCustomers.clear()
+                branchCustomers.addAll(
+                    parseCustomersPayload(response.body())
+                        .filter { it.status == null || it.status.equals("active", ignoreCase = true) }
+                )
+            } else {
+                branchCustomers.clear()
+                customersError = "Active customers could not load. Server returned ${response.code()}."
+                if (response.code() == 401) sessionManager.clear()
+            }
+        } catch (_: Exception) {
+            branchCustomers.clear()
+            customersError = "Active customers could not load. Check connection and retry."
+        } finally {
+            customersLoading = false
         }
     }
 
@@ -242,6 +286,7 @@ fun BranchManagerApprovalsScreen() {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .blur(if (selectedCustomer != null) 5.dp else 0.dp)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -265,6 +310,11 @@ fun BranchManagerApprovalsScreen() {
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
+                text = { Text("Customers") }
+            )
+            Tab(
+                selected = selectedTab == 2,
+                onClick = { selectedTab = 2 },
                 text = { Text("Loans") }
             )
         }
@@ -285,7 +335,176 @@ fun BranchManagerApprovalsScreen() {
                 onRetryDetail = { onboarding -> loadDetail(onboarding, force = true) },
                 onApprove = { onboarding, notes -> approve(onboarding, notes) }
             )
+            1 -> BranchCustomersTab(
+                isLoading = customersLoading,
+                errorMessage = customersError,
+                customers = branchCustomers,
+                onRefresh = { refreshKey++ },
+                onCustomerClick = { selectedCustomer = it }
+            )
             else -> LoanApprovalsPlaceholder()
+        }
+    }
+
+    selectedCustomer?.let { customer ->
+        BranchCustomerDetailsDialog(
+            customer = customer,
+            onDismiss = { selectedCustomer = null }
+        )
+    }
+}
+
+@Composable
+private fun BranchCustomersTab(
+    isLoading: Boolean,
+    errorMessage: String?,
+    customers: List<CustomerDto>,
+    onRefresh: () -> Unit,
+    onCustomerClick: (CustomerDto) -> Unit
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(customers, query) {
+        if (query.isBlank()) customers else customers.filter { customer ->
+            customer.displayName().contains(query, ignoreCase = true) ||
+                customer.phone.orEmpty().contains(query, ignoreCase = true) ||
+                customer.displayBusiness().contains(query, ignoreCase = true)
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Search active customers") }
+        )
+
+        when {
+            isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            errorMessage != null -> Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(errorMessage, color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onRefresh) {
+                    Icon(Icons.Default.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Retry")
+                }
+            }
+            filtered.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    if (query.isBlank()) "No active customers found for this branch." else "No customers match your search.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(filtered, key = { it.id ?: it.hashCode() }) { customer ->
+                    BranchCustomerCard(customer = customer, onClick = { onCustomerClick(customer) })
+                }
+                item { Spacer(Modifier.height(90.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BranchCustomerCard(customer: CustomerDto, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Person,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(customer.displayName(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(customer.phone ?: "No phone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(customer.displayBusiness(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Text("View", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun BranchCustomerDetailsDialog(customer: CustomerDto, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(customer.displayName(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                        Text("Active branch customer", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = onDismiss) { Text("Close") }
+                }
+                Divider()
+                ApprovalDetailRow("Phone", customer.phone ?: "Not captured")
+                ApprovalDetailRow("Business", customer.displayBusiness())
+                ApprovalDetailRow("Business type", customer.businessType ?: "Not captured")
+                ApprovalDetailRow(
+                    "Identity",
+                    listOfNotNull(customer.identityDocumentType, customer.identityDocumentNumber).joinToString(" · ").ifBlank { "Not captured" }
+                )
+                ApprovalDetailRow(
+                    "Profile completeness",
+                    customer.profileCompletenessPercent?.let { "${it.toInt()}%" } ?: "Not available"
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            customer.phone?.takeIf { it.isNotBlank() }?.let { phone ->
+                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")))
+                            }
+                        },
+                        enabled = !customer.phone.isNullOrBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Phone, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Call")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            customer.phone?.takeIf { it.isNotBlank() }?.let { phone ->
+                                context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone")))
+                            }
+                        },
+                        enabled = !customer.phone.isNullOrBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Message, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Text")
+                    }
+                }
+            }
         }
     }
 }
@@ -399,7 +618,10 @@ private fun OnboardingApprovalCard(
             onDecisionNotesChange = { decisionNotes = it.take(3000) },
             onDismiss = { expanded = false },
             onRetryDetail = onRetryDetail,
-            onApprove = { onApprove(decisionNotes) }
+            onApprove = {
+                expanded = false
+                onApprove(decisionNotes)
+            }
         )
     }
 }
@@ -424,6 +646,12 @@ private fun OnboardingReviewDetails(onboarding: CustomerOnboardingDto) {
     }
 }
 
+private data class ReviewMapLocation(
+    val latitude: Double,
+    val longitude: Double,
+    val title: String
+)
+
 @Composable
 private fun OnboardingReviewDialog(
     onboarding: CustomerOnboardingDto,
@@ -437,33 +665,31 @@ private fun OnboardingReviewDialog(
     onRetryDetail: () -> Unit,
     onApprove: () -> Unit
 ) {
+    var selectedMap by remember { mutableStateOf<ReviewMapLocation?>(null) }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (selectedMap != null) selectedMap = null else onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Card(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(14.dp),
             shape = RoundedCornerShape(26.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    tonalElevation = 2.dp,
-                    shadowElevation = 3.dp
-                ) {
+            val mapLocation = selectedMap
+            if (mapLocation != null) {
+                FullScreenInteractiveMap(
+                    location = mapLocation,
+                    onBack = { selectedMap = null }
+                )
+            } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, top = 16.dp, end = 10.dp, bottom = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -481,7 +707,16 @@ private fun OnboardingReviewDialog(
                             Icon(Icons.Default.Close, contentDescription = "Close onboarding review")
                         }
                     }
-                }
+                    Divider()
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
 
                 if (isDetailLoading) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -513,9 +748,20 @@ private fun OnboardingReviewDialog(
                 when {
                     detailLoaded -> {
                         EvidenceReviewSection(onboarding.evidences, title = "Customer evidence photos")
-                        GpsReviewSection(onboarding.gpsVerifications, title = "Customer location maps")
+                        GpsReviewSection(
+                            gpsChecks = onboarding.gpsVerifications,
+                            title = "Customer location maps",
+                            onOpenMap = { lat, lng, label ->
+                                selectedMap = ReviewMapLocation(lat, lng, label)
+                            }
+                        )
                         if (!onboarding.isEmployment()) {
-                            GuarantorReviewSection(onboarding.guarantors)
+                            GuarantorReviewSection(
+                                guarantors = onboarding.guarantors,
+                                onOpenMap = { lat, lng, label ->
+                                    selectedMap = ReviewMapLocation(lat, lng, label)
+                                }
+                            )
                         }
                     }
                     isDetailLoading -> Text(
@@ -551,6 +797,8 @@ private fun OnboardingReviewDialog(
                         Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Approve & onboard customer", fontWeight = FontWeight.Bold)
+                    }
+                }
                     }
                 }
             }
@@ -637,7 +885,8 @@ private fun EvidenceReviewSection(
 @Composable
 private fun GpsReviewSection(
     gpsChecks: List<GpsVerificationDto>,
-    title: String = "Location maps"
+    title: String = "Location maps",
+    onOpenMap: (Double, Double, String) -> Unit
 ) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -662,7 +911,13 @@ private fun GpsReviewSection(
                             style = MaterialTheme.typography.bodySmall
                         )
                         if (lat != null && lng != null) {
-                            LocationMapPreview(lat, lng)
+                            LocationMapPreview(
+                                latitude = lat,
+                                longitude = lng,
+                                onOpenMap = {
+                                    onOpenMap(lat, lng, gps.verificationType.labelFromCode())
+                                }
+                            )
                             OutlinedButton(
                                 onClick = { launchVisitNavigation(context, lat, lng) },
                                 shape = RoundedCornerShape(16.dp)
@@ -692,7 +947,10 @@ private fun ApprovalDetailRow(label: String, value: String) {
 }
 
 @Composable
-private fun GuarantorReviewSection(guarantors: List<OnboardingGuarantorDto>) {
+private fun GuarantorReviewSection(
+    guarantors: List<OnboardingGuarantorDto>,
+    onOpenMap: (Double, Double, String) -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Guarantor review", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         if (guarantors.isEmpty()) {
@@ -725,7 +983,8 @@ private fun GuarantorReviewSection(guarantors: List<OnboardingGuarantorDto>) {
                         )
                         GpsReviewSection(
                             gpsChecks = guarantor.gpsVerifications,
-                            title = "Guarantor ${index + 1} location maps"
+                            title = "Guarantor ${index + 1} location maps",
+                            onOpenMap = onOpenMap
                         )
                     }
                 }
@@ -836,23 +1095,20 @@ private fun EvidenceMediaSkeleton(text: String) {
 }
 
 @Composable
-private fun LocationMapPreview(latitude: Double, longitude: Double) {
+private fun LocationMapPreview(
+    latitude: Double,
+    longitude: Double,
+    onOpenMap: () -> Unit
+) {
     val target = remember(latitude, longitude) { LatLng(latitude, longitude) }
-    var expanded by rememberSaveable(latitude, longitude) { mutableStateOf(false) }
     val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(target, if (expanded) 17f else 16f)
-    }
-
-    LaunchedEffect(expanded, target) {
-        cameraPositionState.animate(
-            CameraUpdateFactory.newLatLngZoom(target, if (expanded) 17f else 16f)
-        )
+        position = CameraPosition.fromLatLngZoom(target, 16f)
     }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (expanded) 340.dp else 180.dp),
+            .height(180.dp),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp
@@ -863,58 +1119,154 @@ private fun LocationMapPreview(latitude: Double, longitude: Double) {
                 cameraPositionState = cameraPositionState,
                 properties = MapProperties(isMyLocationEnabled = false),
                 uiSettings = MapUiSettings(
-                    compassEnabled = expanded,
-                    indoorLevelPickerEnabled = expanded,
+                    compassEnabled = false,
+                    indoorLevelPickerEnabled = false,
                     mapToolbarEnabled = false,
                     myLocationButtonEnabled = false,
-                    rotationGesturesEnabled = expanded,
-                    scrollGesturesEnabled = expanded,
-                    tiltGesturesEnabled = expanded,
-                    zoomControlsEnabled = expanded,
-                    zoomGesturesEnabled = expanded
+                    rotationGesturesEnabled = false,
+                    scrollGesturesEnabled = false,
+                    tiltGesturesEnabled = false,
+                    zoomControlsEnabled = false,
+                    zoomGesturesEnabled = false
                 )
             ) {
                 Marker(
-                    state = MarkerState(position = target),
+                    state = rememberMarkerState(position = target),
                     title = "Saved visit location"
                 )
             }
 
-            if (!expanded) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable { expanded = true },
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Surface(
-                        modifier = Modifier.padding(10.dp),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                        tonalElevation = 3.dp
-                    ) {
-                        Text(
-                            text = "Tap to interact with map",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(onClick = onOpenMap),
+                contentAlignment = Alignment.BottomCenter
+            ) {
                 Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp),
-                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.padding(10.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
                     tonalElevation = 3.dp
                 ) {
-                    TextButton(onClick = { expanded = false }) {
-                        Text("Collapse")
-                    }
+                    Text(
+                        text = "Open interactive map",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FullScreenInteractiveMap(
+    location: ReviewMapLocation,
+    onBack: () -> Unit
+) {
+    val target = remember(location.latitude, location.longitude) {
+        LatLng(location.latitude, location.longitude)
+    }
+    val cameraPositionState = rememberCameraPositionState {
+        position = CameraPosition.fromLatLngZoom(target, 17f)
+    }
+    var mapType by rememberSaveable(location.latitude, location.longitude) {
+        mutableStateOf(MapType.NORMAL)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(640.dp)
+    ) {
+        GoogleMap(
+            modifier = Modifier.fillMaxSize(),
+            cameraPositionState = cameraPositionState,
+            properties = MapProperties(
+                isMyLocationEnabled = false,
+                mapType = mapType
+            ),
+            uiSettings = MapUiSettings(
+                compassEnabled = true,
+                indoorLevelPickerEnabled = true,
+                mapToolbarEnabled = false,
+                myLocationButtonEnabled = false,
+                rotationGesturesEnabled = true,
+                scrollGesturesEnabled = true,
+                tiltGesturesEnabled = true,
+                zoomControlsEnabled = true,
+                zoomGesturesEnabled = true
+            )
+        ) {
+            Marker(
+                state = rememberMarkerState(position = target),
+                title = location.title
+            )
+        }
+
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 4.dp,
+            shadowElevation = 4.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onBack) {
+                    Icon(Icons.Default.Close, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Back to review")
+                }
+                Text(
+                    text = location.title,
+                    modifier = Modifier.padding(end = 10.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(10.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 4.dp,
+            shadowElevation = 4.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                MapTypeButton("Normal", mapType == MapType.NORMAL) { mapType = MapType.NORMAL }
+                MapTypeButton("Satellite", mapType == MapType.SATELLITE) { mapType = MapType.SATELLITE }
+                MapTypeButton("Hybrid", mapType == MapType.HYBRID) { mapType = MapType.HYBRID }
+                MapTypeButton("Terrain", mapType == MapType.TERRAIN) { mapType = MapType.TERRAIN }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapTypeButton(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    if (selected) {
+        Button(onClick = onClick, shape = RoundedCornerShape(16.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall)
+        }
+    } else {
+        TextButton(onClick = onClick, shape = RoundedCornerShape(16.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
