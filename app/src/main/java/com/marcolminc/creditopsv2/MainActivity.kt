@@ -1,12 +1,18 @@
 package com.marcolminc.creditopsv2
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -24,27 +30,59 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.marcolminc.creditopsv2.ui.theme.NeumorphTheme
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.core.content.ContextCompat
 
 enum class Screen {
     Splash, Login, ResetPassword, ForceChangePin,
-    Dashboard, Customers, CustomerOnboarding, CustomerDetails, Loans, Collections, Reports, Profile,
+    Dashboard, Customers, CustomerOnboarding, CustomerDetails, Loans, Collections, Reports, Profile, Notifications,
     BranchDashboard, BranchApprovals, BranchCash, BranchReports,
     SysAdminDashboard, SysAdminUsers, SysAdminUserDetail, SysAdminCreateUser, SysAdminDevices, SysAdminAudits,
     Feedback, Complaints, PrivacyPolicy, Contacts, Help, Landing
 }
 
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        NotificationOpenRequest.accept(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NotificationTray.createChannels(this)
+        NotificationOpenRequest.accept(intent)
         enableEdgeToEdge()
         setContent {
             val context = LocalContext.current
             val sessionManager = remember { SessionManager(context) }
+            val notificationRepository = remember { NotificationRepository.get(context) }
+            val unreadNotificationCount by notificationRepository.unreadCount.collectAsState()
+            val requestedNotificationId by NotificationOpenRequest.notificationId.collectAsState()
 
             var isDarkTheme by rememberSaveable { mutableStateOf(false) }
             var currentScreen by rememberSaveable { mutableStateOf(Screen.Splash) }
             var lastMainScreen by rememberSaveable { mutableStateOf(Screen.Dashboard) }
             var loggedInUser by remember { mutableStateOf(sessionManager.getUser()) }
+            val notificationPermissionScope = rememberCoroutineScope()
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                val user = loggedInUser
+                if (granted && user != null) {
+                    notificationPermissionScope.launch {
+                        notificationRepository.insert(
+                            userId = user.id,
+                            eventKey = "notifications_enabled_v1",
+                            title = "Notifications enabled",
+                            message = "CreditOps can now show loan decisions and collection reminders in the notification tray.",
+                            category = "success",
+                            destination = NOTIFICATION_DESTINATION_HOME,
+                            source = "local",
+                            showTray = true
+                        )
+                    }
+                }
+            }
             var selectedCustomer by remember { mutableStateOf<CustomerItemData?>(null) }
             var loanApplicationCustomer by remember { mutableStateOf<CustomerItemData?>(null) }
             var selectedDueCustomer by remember { mutableStateOf<DueCustomerDto?>(null) }
@@ -67,9 +105,40 @@ class MainActivity : ComponentActivity() {
             var globalNetworkRetryKey by remember { mutableIntStateOf(0) }
             var showConnectionLostOverlay by remember { mutableStateOf(false) }
             var recoveryReminderDismissedThisSession by remember { mutableStateOf(false) }
+            var notificationsMarkAllRequestKey by remember { mutableIntStateOf(0) }
+            var showNotificationPermissionPrompt by remember { mutableStateOf(false) }
 
             LaunchedEffect(loggedInUser?.id) {
                 recoveryReminderDismissedThisSession = false
+            }
+            LaunchedEffect(loggedInUser?.id) {
+                val user = loggedInUser
+                if (user == null) {
+                    showNotificationPermissionPrompt = false
+                    return@LaunchedEffect
+                }
+                notificationRepository.refresh(user.id)
+                NotificationWorkScheduler.schedule(context)
+                NotificationWorkScheduler.syncNow(context)
+                if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED &&
+                    !NotificationPromptPreferences.wasPrompted(context)
+                ) {
+                    delay(900)
+                    showNotificationPermissionPrompt = true
+                }
+            }
+
+            LaunchedEffect(loggedInUser?.id, requestedNotificationId, currentScreen) {
+                val user = loggedInUser
+                val notificationId = requestedNotificationId
+                if (user != null && notificationId != null && currentScreen != Screen.Splash) {
+                    notificationRepository.markRead(notificationId, user.id)
+                    currentScreen = Screen.Notifications
+                    NotificationOpenRequest.consume()
+                }
             }
             var connectionRetryInProgress by remember { mutableStateOf(false) }
             val connectionRetryScope = rememberCoroutineScope()
@@ -84,7 +153,8 @@ class MainActivity : ComponentActivity() {
                 Screen.CustomerDetails,
                 Screen.CustomerOnboarding,
                 Screen.Collections,
-                Screen.SysAdminUserDetail
+                Screen.SysAdminUserDetail,
+                Screen.Notifications
             )
 
             val isMainScreen = currentScreen in listOf(
@@ -184,6 +254,7 @@ class MainActivity : ComponentActivity() {
                 fieldOfficerLoansSearchVisible = false
                 fieldOfficerCollectionsSearchVisible = false
                 selectedDueCustomer = null
+                NotificationWorkScheduler.cancel(context)
                 loggedInUser = null
                 currentScreen = Screen.Login
             }
@@ -287,6 +358,7 @@ class MainActivity : ComponentActivity() {
                                         Screen.Collections -> "Installment Collections"
                                         Screen.Reports -> "Performance Reports"
                                         Screen.Profile -> "Staff Profile"
+                                        Screen.Notifications -> "Notifications"
                                         Screen.Help -> "Help Center"
                                         Screen.Feedback -> "App Feedback"
                                         Screen.Complaints -> "Technical Support"
@@ -306,12 +378,15 @@ class MainActivity : ComponentActivity() {
                                         onLogout = logoutAction,
                                         onToggleTheme = toggleThemeAction,
                                         onNavigateTo = navigateToAction,
+                                        notificationCount = unreadNotificationCount,
+                                        onNotifications = { currentScreen = Screen.Notifications },
                                         showActions = currentScreen !in listOf(
                                             Screen.Loans,
                                             Screen.Collections,
                                             Screen.SysAdminUsers,
                                             Screen.SysAdminDevices,
-                                            Screen.SysAdminAudits
+                                            Screen.SysAdminAudits,
+                                            Screen.Notifications
                                         ),
                                         customActions = {
                                             when (currentScreen) {
@@ -379,6 +454,16 @@ class MainActivity : ComponentActivity() {
                                                         Icon(
                                                             imageVector = if (sysAdminAuditsSearchVisible) Icons.Default.Close else Icons.Default.Search,
                                                             contentDescription = if (sysAdminAuditsSearchVisible) "Close search" else "Search audits",
+                                                            tint = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                }
+
+                                                Screen.Notifications -> {
+                                                    IconButton(onClick = { notificationsMarkAllRequestKey++ }) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.DoneAll,
+                                                            contentDescription = "Mark all notifications read",
                                                             tint = MaterialTheme.colorScheme.primary
                                                         )
                                                     }
@@ -564,6 +649,11 @@ class MainActivity : ComponentActivity() {
                                                 fieldOfficerLoansLoaded = false
                                             }
                                         )
+                                        Screen.Notifications -> NotificationsScreen(
+                                            user = loggedInUser!!,
+                                            markAllRequestKey = notificationsMarkAllRequestKey,
+                                            onNavigateTo = navigateToAction
+                                        )
                                         Screen.Reports -> PlaceholderScreen("Reports")
                                         Screen.ResetPassword -> ResetPasswordScreen(onBack = {
                                             currentScreen = lastMainScreen
@@ -581,7 +671,7 @@ class MainActivity : ComponentActivity() {
 
                                             }
                     val recoveryReminderUser = loggedInUser
-                    if (
+                    val showRecoveryReminder =
                         recoveryReminderUser != null &&
                         !showConnectionLostOverlay &&
                         !recoveryReminderDismissedThisSession &&
@@ -589,13 +679,49 @@ class MainActivity : ComponentActivity() {
                         !recoveryReminderUser.securityQuestionsSet &&
                         currentScreen !in listOf(Screen.Splash, Screen.Login, Screen.ResetPassword, Screen.ForceChangePin) &&
                         !RecoverySetupState.isCompleted(context, recoveryReminderUser.id)
-                    ) {
+                    if (showRecoveryReminder && recoveryReminderUser != null) {
                         RecoverySetupReminderDialog(
                             user = recoveryReminderUser,
                             onDismiss = { recoveryReminderDismissedThisSession = true },
                             onCompleted = { updatedUser ->
                                 loggedInUser = updatedUser
                                 recoveryReminderDismissedThisSession = true
+                            }
+                        )
+                    }
+
+                    if (
+                        showNotificationPermissionPrompt &&
+                        !showRecoveryReminder &&
+                        loggedInUser != null &&
+                        currentScreen !in listOf(Screen.Splash, Screen.Login, Screen.ForceChangePin)
+                    ) {
+                        AlertDialog(
+                            onDismissRequest = {
+                                NotificationPromptPreferences.markPrompted(context)
+                                showNotificationPermissionPrompt = false
+                            },
+                            icon = { Icon(Icons.Default.NotificationsActive, contentDescription = null) },
+                            title = { Text("Enable CreditOps notifications") },
+                            text = {
+                                Text(
+                                    "Receive loan decisions, new approval work and collection reminders in the notification tray."
+                                )
+                            },
+                            confirmButton = {
+                                Button(onClick = {
+                                    NotificationPromptPreferences.markPrompted(context)
+                                    showNotificationPermissionPrompt = false
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                }) { Text("Enable") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    NotificationPromptPreferences.markPrompted(context)
+                                    showNotificationPermissionPrompt = false
+                                }) { Text("Not now") }
                             }
                         )
                     }

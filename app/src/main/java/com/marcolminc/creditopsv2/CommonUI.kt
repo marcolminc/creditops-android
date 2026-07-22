@@ -218,6 +218,8 @@ fun EnterpriseTopBar(
     onLogout: () -> Unit,
     onToggleTheme: () -> Unit,
     onNavigateTo: (Screen) -> Unit,
+    notificationCount: Int = 0,
+    onNotifications: () -> Unit = {},
     showActions: Boolean = true,
     customActions: @Composable RowScope.() -> Unit = {}
 ) {
@@ -293,9 +295,27 @@ fun EnterpriseTopBar(
         actions = {
             customActions()
             if (showActions && onBack == null) {
-                IconButton(onClick = { }) {
-                    BadgedBox(badge = { Badge { Text("1") } }) {
-                        Icon(Icons.Default.NotificationsNone, contentDescription = "Notifications", tint = MaterialTheme.colorScheme.primary)
+                IconButton(onClick = onNotifications) {
+                    if (notificationCount > 0) {
+                        BadgedBox(
+                            badge = {
+                                Badge {
+                                    Text(if (notificationCount > 99) "99+" else notificationCount.toString())
+                                }
+                            }
+                        ) {
+                            Icon(
+                                Icons.Default.NotificationsNone,
+                                contentDescription = "Notifications",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    } else {
+                        Icon(
+                            Icons.Default.NotificationsNone,
+                            contentDescription = "Notifications",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }

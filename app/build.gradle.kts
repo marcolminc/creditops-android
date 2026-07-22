@@ -50,6 +50,7 @@ dependencies {
     implementation(libs.material)
     implementation(libs.compose.neumorphism)
     implementation(libs.google.maps.compose)
+    implementation(libs.androidx.work.runtime.ktx)
     
     // Networking
     implementation(libs.retrofit)
