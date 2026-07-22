@@ -514,7 +514,57 @@ data class DueCustomerDto(
     @SerializedName("arrears_amount") val arrearsAmount: Double? = null,
     @SerializedName("total_collectable") val totalCollectable: Double? = null,
     @SerializedName("earliest_due_date") val earliestDueDate: String? = null,
-    @SerializedName("installment_count") val installmentCount: Int? = null
+    @SerializedName("installment_count") val installmentCount: Int? = null,
+    val gps: DueGpsDto? = null,
+    val installments: List<DueInstallmentDto> = emptyList()
+)
+
+data class DueGpsDto(
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    @SerializedName("accuracy_m") val accuracyM: Double? = null
+)
+
+data class DueInstallmentDto(
+    val id: Int? = null,
+    @SerializedName(value = "installment_number", alternate = ["sequence", "number"]) val installmentNumber: Int? = null,
+    @SerializedName("due_date") val dueDate: String? = null,
+    @SerializedName(value = "amount_due", alternate = ["due_amount", "installment_amount"]) val amountDue: Double? = null,
+    @SerializedName(value = "paid_amount", alternate = ["amount_paid"]) val paidAmount: Double? = null,
+    @SerializedName(value = "outstanding_amount", alternate = ["remaining_amount", "balance_due"]) val outstandingAmount: Double? = null,
+    val status: String? = null
+) {
+    fun resolvedOutstanding(): Double = outstandingAmount ?: ((amountDue ?: 0.0) - (paidAmount ?: 0.0)).coerceAtLeast(0.0)
+}
+
+// ---------- Repayments ----------
+
+data class RepaymentRequest(
+    @SerializedName("client_uuid") val clientUuid: String,
+    @SerializedName("idempotency_key") val idempotencyKey: String,
+    @SerializedName("loan_id") val loanId: Int,
+    val amount: Double,
+    val method: String = "cash",
+    val reference: String? = null,
+    @SerializedName("collected_at") val collectedAt: String,
+    @SerializedName("sync_status") val syncStatus: String = "synced",
+    val notes: String? = null
+)
+
+data class RepaymentDto(
+    val id: Int? = null,
+    @SerializedName("client_uuid") val clientUuid: String? = null,
+    @SerializedName("idempotency_key") val idempotencyKey: String? = null,
+    @SerializedName("loan_id") val loanId: Int? = null,
+    @SerializedName("customer_id") val customerId: Int? = null,
+    val amount: Double? = null,
+    val method: String? = null,
+    val reference: String? = null,
+    @SerializedName("collected_at") val collectedAt: String? = null,
+    @SerializedName("sync_status") val syncStatus: String? = null,
+    val notes: String? = null,
+    @SerializedName("receipt_number") val receiptNumber: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null
 )
 
 // ---------- Officer targets ----------

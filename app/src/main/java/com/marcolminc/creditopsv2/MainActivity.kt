@@ -27,7 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 
 enum class Screen {
     Splash, Login, ResetPassword, ForceChangePin,
-    Dashboard, Customers, CustomerOnboarding, CustomerDetails, Loans, Reports, Profile,
+    Dashboard, Customers, CustomerOnboarding, CustomerDetails, Loans, Collections, Reports, Profile,
     BranchDashboard, BranchApprovals, BranchCash, BranchReports,
     SysAdminDashboard, SysAdminUsers, SysAdminUserDetail, SysAdminCreateUser, SysAdminDevices, SysAdminAudits,
     Feedback, Complaints, PrivacyPolicy, Contacts, Help, Landing
@@ -47,6 +47,8 @@ class MainActivity : ComponentActivity() {
             var loggedInUser by remember { mutableStateOf(sessionManager.getUser()) }
             var selectedCustomer by remember { mutableStateOf<CustomerItemData?>(null) }
             var loanApplicationCustomer by remember { mutableStateOf<CustomerItemData?>(null) }
+            var selectedDueCustomer by remember { mutableStateOf<DueCustomerDto?>(null) }
+            var fieldOfficerCollectionsSearchVisible by remember { mutableStateOf(false) }
             var fieldOfficerLoans by remember { mutableStateOf<List<LoanDto>>(emptyList()) }
             var fieldOfficerLoansLoaded by remember { mutableStateOf(false) }
             var fieldOfficerLoansSearchVisible by remember { mutableStateOf(false) }
@@ -81,6 +83,7 @@ class MainActivity : ComponentActivity() {
                 Screen.ResetPassword,
                 Screen.CustomerDetails,
                 Screen.CustomerOnboarding,
+                Screen.Collections,
                 Screen.SysAdminUserDetail
             )
 
@@ -106,6 +109,9 @@ class MainActivity : ComponentActivity() {
                 }
                 if (currentScreen != Screen.Loans) {
                     fieldOfficerLoansSearchVisible = false
+                }
+                if (currentScreen != Screen.Collections) {
+                    fieldOfficerCollectionsSearchVisible = false
                 }
             }
 
@@ -176,6 +182,8 @@ class MainActivity : ComponentActivity() {
                 fieldOfficerLoans = emptyList()
                 fieldOfficerLoansLoaded = false
                 fieldOfficerLoansSearchVisible = false
+                fieldOfficerCollectionsSearchVisible = false
+                selectedDueCustomer = null
                 loggedInUser = null
                 currentScreen = Screen.Login
             }
@@ -276,6 +284,7 @@ class MainActivity : ComponentActivity() {
 
                                         Screen.CustomerOnboarding -> "New Customer Onboarding"
                                         Screen.Loans -> "Loan Portfolio"
+                                        Screen.Collections -> "Installment Collections"
                                         Screen.Reports -> "Performance Reports"
                                         Screen.Profile -> "Staff Profile"
                                         Screen.Help -> "Help Center"
@@ -299,6 +308,7 @@ class MainActivity : ComponentActivity() {
                                         onNavigateTo = navigateToAction,
                                         showActions = currentScreen !in listOf(
                                             Screen.Loans,
+                                            Screen.Collections,
                                             Screen.SysAdminUsers,
                                             Screen.SysAdminDevices,
                                             Screen.SysAdminAudits
@@ -312,6 +322,18 @@ class MainActivity : ComponentActivity() {
                                                         Icon(
                                                             imageVector = if (fieldOfficerLoansSearchVisible) Icons.Default.Close else Icons.Default.Search,
                                                             contentDescription = if (fieldOfficerLoansSearchVisible) "Close loan search" else "Search loans",
+                                                            tint = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                }
+
+                                                Screen.Collections -> {
+                                                    IconButton(onClick = {
+                                                        fieldOfficerCollectionsSearchVisible = !fieldOfficerCollectionsSearchVisible
+                                                    }) {
+                                                        Icon(
+                                                            imageVector = if (fieldOfficerCollectionsSearchVisible) Icons.Default.Close else Icons.Default.Search,
+                                                            contentDescription = if (fieldOfficerCollectionsSearchVisible) "Close collection search" else "Search collections",
                                                             tint = MaterialTheme.colorScheme.primary
                                                         )
                                                     }
@@ -386,7 +408,11 @@ class MainActivity : ComponentActivity() {
                                                 onNavigateTo = navigateToAction,
                                                 isInitiallyLoaded = dashboardLoaded,
                                                 onLoaded = { dashboardLoaded = true },
-                                                externalRefreshKey = globalNetworkRetryKey
+                                                externalRefreshKey = globalNetworkRetryKey,
+                                                onCollectCustomer = { customer ->
+                                                    selectedDueCustomer = customer
+                                                    currentScreen = Screen.Collections
+                                                }
                                             )
                                         }
 
@@ -528,6 +554,16 @@ class MainActivity : ComponentActivity() {
                                             onLoaded = { fieldOfficerLoansLoaded = true },
                                             searchVisible = fieldOfficerLoansSearchVisible
                                         )
+                                        Screen.Collections -> FieldOfficerCollectionsScreen(
+                                            initialCustomer = selectedDueCustomer,
+                                            onInitialCustomerHandled = { selectedDueCustomer = null },
+                                            externalRefreshKey = globalNetworkRetryKey,
+                                            searchVisible = fieldOfficerCollectionsSearchVisible,
+                                            onCollectionRecorded = {
+                                                dashboardLoaded = false
+                                                fieldOfficerLoansLoaded = false
+                                            }
+                                        )
                                         Screen.Reports -> PlaceholderScreen("Reports")
                                         Screen.ResetPassword -> ResetPasswordScreen(onBack = {
                                             currentScreen = lastMainScreen
@@ -611,6 +647,7 @@ class MainActivity : ComponentActivity() {
 
             navItems.forEach { (screen, icon, label) ->
                 val isSelected = currentScreen == screen ||
+                        (userRole != "bm" && userRole != "sys_admin" && currentScreen == Screen.Collections && screen == Screen.Dashboard) ||
                         (userRole == "sys_admin" && currentScreen == Screen.SysAdminUserDetail && screen == Screen.SysAdminUsers)
                 NavigationBarItem(
                     icon = {

@@ -204,6 +204,13 @@ interface CreditOpsApi {
         @Query("repayment_cycle") repaymentCycle: String? = null
     ): Response<DueScheduleResponse>
 
+
+    @POST("repayments")
+    suspend fun createRepayment(
+        @Header("Authorization") authorization: String,
+        @Body request: RepaymentRequest
+    ): Response<ApiDataResponse<RepaymentDto>>
+
     @GET("dashboard/overview")
     suspend fun dashboardOverview(
         @Header("Authorization") authorization: String

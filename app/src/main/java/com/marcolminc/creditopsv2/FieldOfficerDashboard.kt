@@ -1,6 +1,7 @@
 package com.marcolminc.creditopsv2
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,7 +31,8 @@ fun FieldOfficerDashboard(
     onNavigateTo: (Screen) -> Unit = {},
     isInitiallyLoaded: Boolean = false,
     onLoaded: () -> Unit = {},
-    externalRefreshKey: Int = 0
+    externalRefreshKey: Int = 0,
+    onCollectCustomer: (DueCustomerDto) -> Unit = {}
 ) {
     var isLoading by remember { mutableStateOf(!isInitiallyLoaded) }
     var dashboard by remember { mutableStateOf<DashboardSnapshot?>(null) }
@@ -98,7 +100,10 @@ fun FieldOfficerDashboard(
                 dashboard != null -> {
                     StatsSection(snapshot = dashboard!!)
                     Spacer(modifier = Modifier.height(24.dp))
-                    CustomerListSection(customers = dashboard!!.dueCustomers)
+                    CustomerListSection(
+                        customers = dashboard!!.dueCustomers,
+                        onCustomerClick = onCollectCustomer
+                    )
                 }
             }
         }
@@ -259,7 +264,10 @@ fun StatCircle(
 }
 
 @Composable
-fun CustomerListSection(customers: List<DueCustomerDto>) {
+fun CustomerListSection(
+    customers: List<DueCustomerDto>,
+    onCustomerClick: (DueCustomerDto) -> Unit = {}
+) {
     if (customers.isEmpty()) {
         EmptyDueCustomersState()
         return
@@ -270,7 +278,10 @@ fun CustomerListSection(customers: List<DueCustomerDto>) {
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         items(customers) { customer ->
-            CustomerItem(customer.toCustomerStatus())
+            CustomerItem(
+                customer = customer.toCustomerStatus(),
+                onClick = { onCustomerClick(customer) }
+            )
         }
     }
 }
@@ -384,11 +395,12 @@ fun DueCustomerDto.toCustomerStatus(): CustomerStatus {
 }
 
 @Composable
-fun CustomerItem(customer: CustomerStatus) {
+fun CustomerItem(customer: CustomerStatus, onClick: () -> Unit = {}) {
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .height(100.dp),
+            .height(100.dp)
+            .clickable(onClick = onClick),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(16.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
