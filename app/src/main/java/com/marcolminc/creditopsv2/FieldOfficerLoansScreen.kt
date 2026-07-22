@@ -1,6 +1,7 @@
 package com.marcolminc.creditopsv2
 
 import android.widget.Toast
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,7 +80,9 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.round
 
-private val loanStatuses = listOf("all", "applied", "approved", "disbursed", "active", "defaulted", "closed", "rejected")
+private val loanStatuses = listOf("all", "applied", "approved", "active", "defaulted", "closed", "rejected")
+private val activeLoanStatuses = setOf("active", "disbursed")
+private val livePrincipalStatuses = setOf("active", "disbursed", "defaulted")
 
 @Composable
 fun FieldOfficerLoansScreen(
@@ -101,6 +104,7 @@ fun FieldOfficerLoansScreen(
     var refreshKey by remember { mutableIntStateOf(0) }
     var showApplicationModal by remember { mutableStateOf(false) }
     var applicationCustomer by remember { mutableStateOf<CustomerItemData?>(null) }
+    var rejectedLoanToAmend by remember { mutableStateOf<LoanDto?>(null) }
 
     LaunchedEffect(searchVisible) {
         if (!searchVisible) searchQuery = ""
@@ -146,7 +150,12 @@ fun FieldOfficerLoansScreen(
 
     val filteredLoans = remember(loans, searchQuery, selectedStatus) {
         loans.filter { loan ->
-            val matchesStatus = selectedStatus == "all" || loan.status.equals(selectedStatus, ignoreCase = true)
+            val normalizedStatus = loan.status?.lowercase().orEmpty()
+            val matchesStatus = when (selectedStatus) {
+                "all" -> true
+                "active" -> normalizedStatus in activeLoanStatuses
+                else -> normalizedStatus == selectedStatus
+            }
             val query = searchQuery.trim()
             val matchesQuery = query.isBlank() ||
                 loan.displayCustomer().contains(query, ignoreCase = true) ||
@@ -206,6 +215,7 @@ fun FieldOfficerLoansScreen(
                             hasAnyLoans = loans.isNotEmpty(),
                             onApply = {
                                 applicationCustomer = null
+                                rejectedLoanToAmend = null
                                 showApplicationModal = true
                             }
                         )
@@ -217,7 +227,14 @@ fun FieldOfficerLoansScreen(
                                 item { InlineLoanMessage(message, isError = true) }
                             }
                             items(filteredLoans, key = { it.id ?: it.clientUuid ?: it.hashCode() }) { loan ->
-                                FieldOfficerLoanCard(loan)
+                                FieldOfficerLoanCard(
+                                    loan = loan,
+                                    onAmendRejected = {
+                                        applicationCustomer = null
+                                        rejectedLoanToAmend = loan
+                                        showApplicationModal = true
+                                    }
+                                )
                             }
                             item { Spacer(modifier = Modifier.height(88.dp)) }
                         }
@@ -228,6 +245,7 @@ fun FieldOfficerLoansScreen(
                     FloatingActionButton(
                         onClick = {
                             applicationCustomer = null
+                            rejectedLoanToAmend = null
                             showApplicationModal = true
                         },
                         modifier = Modifier
@@ -245,13 +263,17 @@ fun FieldOfficerLoansScreen(
         if (showApplicationModal) {
             LoanApplicationModal(
                 initialCustomer = applicationCustomer,
+                rejectedLoan = rejectedLoanToAmend,
                 onDismiss = {
                     showApplicationModal = false
                     applicationCustomer = null
+                    rejectedLoanToAmend = null
                 },
                 onSubmitted = {
                     showApplicationModal = false
                     applicationCustomer = null
+                    rejectedLoanToAmend = null
+                    selectedStatus = "applied"
                     refreshKey++
                 }
             )
@@ -330,8 +352,10 @@ private fun LoanPageSkeleton() {
 @Composable
 private fun LoanPortfolioSummary(loans: List<LoanDto>) {
     val pending = loans.count { it.status.equals("applied", true) }
-    val live = loans.count { it.status.equals("disbursed", true) || it.status.equals("active", true) }
-    val principal = loans.sumOf { it.principalAmount ?: 0.0 }
+    val liveLoans = loans.filter { loan ->
+        loan.status?.lowercase()?.let(livePrincipalStatuses::contains) == true
+    }
+    val principal = liveLoans.sumOf { it.principalAmount ?: 0.0 }
 
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -365,7 +389,7 @@ private fun LoanPortfolioSummary(loans: List<LoanDto>) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LoanSummaryMetric("Applications", pending.toString(), Modifier.weight(1f))
-                LoanSummaryMetric("Live loans", live.toString(), Modifier.weight(1f))
+                LoanSummaryMetric("Live loans", liveLoans.size.toString(), Modifier.weight(1f))
                 LoanSummaryMetric("Principal", compactTzs(principal), Modifier.weight(1.35f))
             }
         }
@@ -387,11 +411,31 @@ private fun LoanSummaryMetric(label: String, value: String, modifier: Modifier =
 }
 
 @Composable
-private fun FieldOfficerLoanCard(loan: LoanDto) {
+private fun FieldOfficerLoanCard(
+    loan: LoanDto,
+    onAmendRejected: () -> Unit
+) {
     val status = loan.status?.lowercase() ?: "unknown"
     val statusColor = loanStatusColor(status)
+    var showRejectionDetails by rememberSaveable(loan.id) { mutableStateOf(false) }
+    val cardInteractionSource = remember(loan.id) { MutableInteractionSource() }
+
     OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .then(
+                if (status == "rejected") {
+                    Modifier.clickable(
+                        interactionSource = cardInteractionSource,
+                        indication = null
+                    ) {
+                        showRejectionDetails = !showRejectionDetails
+                    }
+                } else {
+                    Modifier
+                }
+            ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
@@ -445,6 +489,50 @@ private fun FieldOfficerLoanCard(loan: LoanDto) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            if (status == "rejected" && showRejectionDetails) {
+                RejectedLoanAction(
+                    reason = loan.resolvedRejectionReason(),
+                    onAmend = onAmendRejected
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RejectedLoanAction(
+    reason: String,
+    onAmend: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.48f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.2f))
+    ) {
+        Column(
+            modifier = Modifier.padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "Branch rejection reason",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Text(
+                reason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.86f)
+            )
+            OutlinedButton(
+                onClick = onAmend,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Amend & reapply", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -535,6 +623,7 @@ private fun LoanEmptyState(hasAnyLoans: Boolean, onApply: () -> Unit) {
 @Composable
 private fun LoanApplicationModal(
     initialCustomer: CustomerItemData?,
+    rejectedLoan: LoanDto?,
     onDismiss: () -> Unit,
     onSubmitted: () -> Unit
 ) {
@@ -546,18 +635,49 @@ private fun LoanApplicationModal(
     var customers by remember { mutableStateOf<List<CustomerDto>>(emptyList()) }
     var customersLoading by remember { mutableStateOf(true) }
     var customerLoadError by remember { mutableStateOf<String?>(null) }
-    var customerSearch by rememberSaveable { mutableStateOf("") }
-    var selectedCustomer by remember { mutableStateOf(initialCustomer?.toCustomerDto()) }
+    var sourceRejectedLoan by remember(rejectedLoan?.id) { mutableStateOf(rejectedLoan) }
+    var customerSearch by rememberSaveable(rejectedLoan?.id) { mutableStateOf("") }
+    var selectedCustomer by remember(rejectedLoan?.id, initialCustomer?.id) {
+        mutableStateOf(
+            initialCustomer?.toCustomerDto()
+                ?: rejectedLoan?.customer
+                ?: rejectedLoan?.customerId?.let { customerId ->
+                    CustomerDto(
+                        id = customerId,
+                        name = rejectedLoan.customerName
+                    )
+                }
+        )
+    }
     var eligibility by remember { mutableStateOf<LoanEligibilityDto?>(null) }
     var eligibilityLoading by remember { mutableStateOf(false) }
     var eligibilityError by remember { mutableStateOf<String?>(null) }
 
-    var principal by rememberSaveable { mutableStateOf("") }
-    var interestRate by rememberSaveable { mutableStateOf("") }
-    var termDays by rememberSaveable { mutableStateOf("90") }
-    var notes by rememberSaveable { mutableStateOf("") }
+    var principal by rememberSaveable(rejectedLoan?.id) {
+        mutableStateOf(rejectedLoan?.principalAmount.loanAmountInputValue())
+    }
+    var interestRate by rememberSaveable(rejectedLoan?.id) {
+        mutableStateOf(rejectedLoan.loanInterestRateInputValue())
+    }
+    var termDays by rememberSaveable(rejectedLoan?.id) {
+        mutableStateOf(rejectedLoan?.termDays?.toString() ?: "90")
+    }
+    var notes by rememberSaveable(rejectedLoan?.id) { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
     var submitError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(rejectedLoan?.id) {
+        val loanId = rejectedLoan?.id ?: return@LaunchedEffect
+        val auth = sessionManager.getAuthHeader() ?: return@LaunchedEffect
+        try {
+            val response = NetworkClient.api.loan(auth, loanId)
+            if (response.isSuccessful) {
+                sourceRejectedLoan = response.body()?.data ?: rejectedLoan
+            }
+        } catch (_: Exception) {
+            // The list payload remains usable when the detail request is unavailable.
+        }
+    }
 
     suspend fun checkEligibility(customer: CustomerDto) {
         val customerId = customer.id ?: return
@@ -623,6 +743,13 @@ private fun LoanApplicationModal(
         }
     }
 
+    LaunchedEffect(customers, selectedCustomer?.id) {
+        val selectedId = selectedCustomer?.id ?: return@LaunchedEffect
+        customers.firstOrNull { it.id == selectedId }?.let { fullCustomer ->
+            if (selectedCustomer != fullCustomer) selectedCustomer = fullCustomer
+        }
+    }
+
     LaunchedEffect(selectedCustomer?.id) {
         selectedCustomer?.let { checkEligibility(it) }
     }
@@ -679,11 +806,19 @@ private fun LoanApplicationModal(
                         interestAmount = calculatedInterestAmount,
                         repaymentCycle = repaymentCycle,
                         termDays = termValue ?: 90,
-                        notes = notes.trim().takeIf { it.isNotBlank() }
+                        notes = buildLoanApplicationNotes(
+                            rejectedLoan = sourceRejectedLoan,
+                            amendmentNotes = notes
+                        )
                     )
                 )
                 if (response.isSuccessful) {
-                    Toast.makeText(context, "Loan application submitted for branch review.", Toast.LENGTH_LONG).show()
+                    val confirmation = if (rejectedLoan != null) {
+                        "Amended loan application resubmitted for branch review."
+                    } else {
+                        "Loan application submitted for branch review."
+                    }
+                    Toast.makeText(context, confirmation, Toast.LENGTH_LONG).show()
                     onSubmitted()
                 } else {
                     submitError = loanApiError(response.code(), response.errorBody()?.string())
@@ -728,9 +863,17 @@ private fun LoanApplicationModal(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("New loan application", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                         Text(
-                            "Eligibility is checked by the server before submission.",
+                            if (rejectedLoan == null) "New loan application" else "Amend rejected loan",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            if (rejectedLoan == null) {
+                                "Eligibility is checked by the server before submission."
+                            } else {
+                                "Update the rejected terms and submit a new application for branch review."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -749,6 +892,12 @@ private fun LoanApplicationModal(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    if (rejectedLoan != null) {
+                        item {
+                            ReapplicationContextCard(sourceRejectedLoan ?: rejectedLoan)
+                        }
+                    }
+
                     if (selectedCustomer == null) {
                         item {
                             OutlinedTextField(
@@ -787,10 +936,14 @@ private fun LoanApplicationModal(
                         item {
                             SelectedLoanCustomerCard(
                                 customer = selectedCustomer!!,
-                                onChange = {
-                                    selectedCustomer = null
-                                    eligibility = null
-                                    eligibilityError = null
+                                onChange = if (rejectedLoan == null) {
+                                    {
+                                        selectedCustomer = null
+                                        eligibility = null
+                                        eligibilityError = null
+                                    }
+                                } else {
+                                    null
                                 }
                             )
                         }
@@ -881,8 +1034,16 @@ private fun LoanApplicationModal(
                                 value = notes,
                                 onValueChange = { notes = it.take(5000) },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp),
-                                label = { Text("Application notes") },
-                                placeholder = { Text("Repayment capacity, business context, or review notes") },
+                                label = { Text(if (rejectedLoan == null) "Application notes" else "Amendment notes") },
+                                placeholder = {
+                                    Text(
+                                        if (rejectedLoan == null) {
+                                            "Repayment capacity, business context, or review notes"
+                                        } else {
+                                            "Describe how the rejected terms were corrected"
+                                        }
+                                    )
+                                },
                                 shape = RoundedCornerShape(16.dp),
                                 minLines = 3,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
@@ -924,10 +1085,49 @@ private fun LoanApplicationModal(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                         }
-                        Text(if (submitting) "Submitting" else "Submit loan application", fontWeight = FontWeight.Bold)
+                        Text(
+                            when {
+                                submitting -> "Submitting"
+                                rejectedLoan != null -> "Resubmit amended application"
+                                else -> "Submit loan application"
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReapplicationContextCard(loan: LoanDto) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.46f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.2f))
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Text(
+                "Amending rejected loan #${loan.id ?: "-"}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Text(
+                loan.resolvedRejectionReason(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.86f)
+            )
+            Text(
+                "The rejected record remains unchanged. Submission creates a fresh application for the Branch Manager.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.72f)
+            )
         }
     }
 }
@@ -999,7 +1199,7 @@ private fun CustomerSelectionRow(customer: CustomerDto, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SelectedLoanCustomerCard(customer: CustomerDto, onChange: () -> Unit) {
+private fun SelectedLoanCustomerCard(customer: CustomerDto, onChange: (() -> Unit)?) {
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -1016,7 +1216,9 @@ private fun SelectedLoanCustomerCard(customer: CustomerDto, onChange: () -> Unit
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(onClick = onChange) { Text("Change") }
+            if (onChange != null) {
+                TextButton(onClick = onChange) { Text("Change") }
+            }
         }
     }
 }
@@ -1075,6 +1277,44 @@ private fun CustomerItemData.toCustomerDto(): CustomerDto = CustomerDto(
     identityDocumentNumber = identityDocumentNumber,
     profileCompletenessPercent = profileCompletenessPercent
 )
+
+private fun LoanDto.resolvedRejectionReason(): String =
+    rejectionReason?.takeIf { it.isNotBlank() }
+        ?: notes?.takeIf { it.isNotBlank() }
+        ?: "No rejection reason was returned by the server. Contact the Branch Manager before reapplying."
+
+private fun Double?.loanAmountInputValue(): String = when {
+    this == null -> ""
+    this % 1.0 == 0.0 -> toLong().toString()
+    else -> String.format(Locale.US, "%.2f", this).trimEnd('0').trimEnd('.')
+}
+
+private fun LoanDto?.loanInterestRateInputValue(): String {
+    val loan = this ?: return ""
+    val principal = loan.principalAmount ?: return ""
+    val interest = loan.interestAmount ?: return ""
+    if (principal <= 0.0) return ""
+    return ((interest / principal) * 100.0).loanAmountInputValue()
+}
+
+private fun buildLoanApplicationNotes(
+    rejectedLoan: LoanDto?,
+    amendmentNotes: String
+): String? {
+    val cleanNotes = amendmentNotes.trim()
+    if (rejectedLoan == null) return cleanNotes.takeIf { it.isNotBlank() }
+
+    return buildString {
+        append("Reapplication of rejected loan #")
+        append(rejectedLoan.id ?: "-")
+        append(".\nPrevious branch reason: ")
+        append(rejectedLoan.resolvedRejectionReason())
+        if (cleanNotes.isNotBlank()) {
+            append("\nFO amendment notes: ")
+            append(cleanNotes)
+        }
+    }.take(5000)
+}
 
 private fun recommendedCycle(businessType: String?): String =
     if (businessType.equals("employment", true) || businessType.equals("employed", true)) "monthly" else "weekly"

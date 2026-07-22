@@ -161,8 +161,20 @@ data class CustomerDto(
     @SerializedName("business_name") val businessName: String? = null,
     @SerializedName("business_type") val businessType: String? = null,
     @SerializedName("business_location") val businessLocation: String? = null,
-    @SerializedName("monthly_revenue_estimate") val monthlyRevenueEstimate: Double? = null,
-    @SerializedName("current_takeaway_amount") val currentTakeawayAmount: Double? = null,
+    @SerializedName(
+        value = "monthly_revenue_estimate",
+        alternate = ["monthly_revenue", "monthly_income_estimate", "monthly_income"]
+    ) val monthlyRevenueEstimate: Double? = null,
+    @SerializedName(
+        value = "current_takeaway_amount",
+        alternate = [
+            "current_take_home_amount",
+            "take_home_amount",
+            "takeaway_amount",
+            "net_salary",
+            "net_monthly_income"
+        ]
+    ) val currentTakeawayAmount: Double? = null,
     @SerializedName("business_age_months") val businessAgeMonths: Int? = null,
     val status: String? = null,
     @SerializedName("identity_document_type") val identityDocumentType: String? = null,
@@ -177,6 +189,7 @@ data class ProfileCompletenessDto(
     val percent: Double? = null,
     @SerializedName("completeness_percent") val completenessPercent: Double? = null,
     @SerializedName("loan_readiness") val loanReadiness: String? = null,
+    @SerializedName("onboarding_id") val onboardingId: Int? = null,
     @SerializedName("missing_items") val missingItems: List<String> = emptyList()
 ) {
     fun resolvedPercent(): Double = completenessPercent ?: percent ?: 0.0
@@ -401,6 +414,15 @@ data class LoanApplicationRequest(
     val notes: String? = null
 )
 
+data class LoanDecisionRequest(
+    val notes: String? = null
+)
+
+data class LoanDisbursementRequest(
+    val notes: String? = null,
+    @SerializedName("salary_due_day") val salaryDueDay: Int? = null
+)
+
 data class LoanEligibilityDto(
     @SerializedName("customer_id") val customerId: Int? = null,
     @SerializedName("customer_name") val customerName: String? = null,
@@ -429,8 +451,13 @@ data class LoanDto(
     @SerializedName(value = "outstanding_balance", alternate = ["balance", "remaining_balance"]) val outstandingBalance: Double? = null,
     @SerializedName("repayment_cycle") val repaymentCycle: String? = null,
     @SerializedName("term_days") val termDays: Int? = null,
+    @SerializedName("salary_due_day") val salaryDueDay: Int? = null,
     val status: String? = null,
     val notes: String? = null,
+    @SerializedName(
+        value = "rejection_reason",
+        alternate = ["rejection_notes", "decision_notes", "review_notes"]
+    ) val rejectionReason: String? = null,
     @SerializedName(value = "applied_at", alternate = ["created_at"]) val appliedAt: String? = null,
     @SerializedName("approved_at") val approvedAt: String? = null,
     @SerializedName("disbursed_at") val disbursedAt: String? = null
@@ -536,6 +563,87 @@ fun parseCustomersPayload(payload: JsonElement?): List<CustomerDto> {
     }
 }
 
+fun parseCustomerPayload(payload: JsonElement?): CustomerDto? {
+    val item = payload.extractLaravelDataObject() ?: return null
+    val customer = runCatching { creditOpsGson.fromJson(item, CustomerDto::class.java) }.getOrNull() ?: return null
+    if (!item.isJsonObject) return customer
+
+    val root = item.asJsonObject
+    val businessSources = mutableListOf(root)
+    root.objectValue("business")?.let { businessSources.add(it) }
+    for (key in listOf("onboarding", "customer_onboarding", "latest_onboarding", "source_onboarding")) {
+        val onboarding = root.objectValue(key) ?: continue
+        businessSources.add(onboarding)
+        onboarding.objectValue("business")?.let { businessSources.add(it) }
+    }
+
+    return customer.copy(
+        businessName = customer.businessName
+            ?: businessSources.firstString("business_name", "workplace_name", "workplace_or_business_name"),
+        businessType = customer.businessType
+            ?: businessSources.firstString("business_type", "workplace_type", "workplace_or_business_type"),
+        monthlyRevenueEstimate = customer.monthlyRevenueEstimate
+            ?: businessSources.firstDouble(
+                "monthly_revenue_estimate",
+                "monthly_revenue",
+                "monthly_income_estimate",
+                "monthly_income"
+            ),
+        currentTakeawayAmount = customer.currentTakeawayAmount
+            ?: businessSources.firstDouble(
+                "current_takeaway_amount",
+                "current_take_home_amount",
+                "take_home_amount",
+                "takeaway_amount",
+                "net_salary",
+                "net_monthly_income"
+            ),
+        businessAgeMonths = customer.businessAgeMonths
+            ?: businessSources.firstInt("business_age_months", "business_age")
+    )
+}
+
+private fun com.google.gson.JsonObject.objectValue(name: String): com.google.gson.JsonObject? {
+    val value = get(name) ?: return null
+    return value.takeIf { it.isJsonObject }?.asJsonObject
+}
+
+private fun List<com.google.gson.JsonObject>.firstString(vararg keys: String): String? {
+    for (source in this) {
+        for (key in keys) {
+            val value = source.get(key) ?: continue
+            if (value.isJsonNull || !value.isJsonPrimitive) continue
+            val text = runCatching { value.asString.trim() }.getOrNull().orEmpty()
+            if (text.isNotEmpty()) return text
+        }
+    }
+    return null
+}
+
+private fun List<com.google.gson.JsonObject>.firstDouble(vararg keys: String): Double? {
+    for (source in this) {
+        for (key in keys) {
+            val value = source.get(key) ?: continue
+            if (value.isJsonNull || !value.isJsonPrimitive) continue
+            runCatching { value.asDouble }.getOrNull()?.let { return it }
+            runCatching { value.asString.replace(",", "").trim().toDouble() }.getOrNull()?.let { return it }
+        }
+    }
+    return null
+}
+
+private fun List<com.google.gson.JsonObject>.firstInt(vararg keys: String): Int? {
+    for (source in this) {
+        for (key in keys) {
+            val value = source.get(key) ?: continue
+            if (value.isJsonNull || !value.isJsonPrimitive) continue
+            runCatching { value.asInt }.getOrNull()?.let { return it }
+            runCatching { value.asString.trim().toInt() }.getOrNull()?.let { return it }
+        }
+    }
+    return null
+}
+
 fun parseLoansPayload(payload: JsonElement?): List<LoanDto> {
     return payload.extractLaravelDataItems().mapNotNull { item ->
         runCatching { creditOpsGson.fromJson(item, LoanDto::class.java) }.getOrNull()
@@ -552,6 +660,18 @@ fun parseOnboardingDraftsPayload(payload: JsonElement?): List<CustomerOnboarding
     return payload.extractLaravelDataItems().mapNotNull { item ->
         runCatching { creditOpsGson.fromJson(item, CustomerOnboardingDto::class.java) }.getOrNull()
     }
+}
+
+private fun JsonElement?.extractLaravelDataObject(): JsonElement? {
+    if (this == null || !isJsonObject) return null
+
+    val root = asJsonObject
+    val data = root.get("data")
+    if (data == null) return this
+    if (!data.isJsonObject) return null
+
+    val nested = data.asJsonObject.get("data")
+    return if (nested != null && nested.isJsonObject) nested else data
 }
 
 private fun JsonElement?.extractLaravelDataItems(): List<JsonElement> {

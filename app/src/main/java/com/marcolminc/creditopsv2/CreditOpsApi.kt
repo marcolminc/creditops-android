@@ -56,6 +56,12 @@ interface CreditOpsApi {
         @Query("status") status: String? = null
     ): Response<JsonElement>
 
+    @GET("customers/{customer}")
+    suspend fun customer(
+        @Header("Authorization") authorization: String,
+        @Path("customer") customerId: Int
+    ): Response<JsonElement>
+
     @GET("customer-onboardings")
     suspend fun customerOnboardings(
         @Header("Authorization") authorization: String,
@@ -162,6 +168,33 @@ interface CreditOpsApi {
     suspend fun createLoan(
         @Header("Authorization") authorization: String,
         @Body request: LoanApplicationRequest
+    ): Response<ApiDataResponse<LoanDto>>
+
+    @GET("loans/{loan}")
+    suspend fun loan(
+        @Header("Authorization") authorization: String,
+        @Path("loan") loanId: Int
+    ): Response<ApiDataResponse<LoanDto>>
+
+    @POST("loans/{loan}/approve")
+    suspend fun approveLoan(
+        @Header("Authorization") authorization: String,
+        @Path("loan") loanId: Int,
+        @Body request: LoanDecisionRequest
+    ): Response<ApiDataResponse<LoanDto>>
+
+    @POST("loans/{loan}/reject")
+    suspend fun rejectLoan(
+        @Header("Authorization") authorization: String,
+        @Path("loan") loanId: Int,
+        @Body request: LoanDecisionRequest
+    ): Response<ApiDataResponse<LoanDto>>
+
+    @POST("loans/{loan}/disburse")
+    suspend fun disburseLoan(
+        @Header("Authorization") authorization: String,
+        @Path("loan") loanId: Int,
+        @Body request: LoanDisbursementRequest
     ): Response<ApiDataResponse<LoanDto>>
 
     @GET("collections/due-schedule")

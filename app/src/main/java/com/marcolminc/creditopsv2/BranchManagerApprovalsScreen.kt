@@ -106,12 +106,17 @@ fun BranchManagerApprovalsScreen() {
     var customersLoading by remember { mutableStateOf(true) }
     var customersError by remember { mutableStateOf<String?>(null) }
     var selectedCustomer by remember { mutableStateOf<CustomerDto?>(null) }
+    val loanReviewState = rememberBmLoanReviewOverlayState()
 
     val branchCustomers = remember { mutableStateListOf<CustomerDto>() }
     val submittedOnboardings = remember { mutableStateListOf<CustomerOnboardingDto>() }
     val expandedDetails = remember { mutableStateMapOf<Int, CustomerOnboardingDto>() }
     val loadingDetails = remember { mutableStateMapOf<Int, Boolean>() }
     val detailLoadErrors = remember { mutableStateMapOf<Int, String>() }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != 2) loanReviewState.dismiss(force = true)
+    }
 
     LaunchedEffect(refreshKey) {
         val auth = sessionManager.getAuthHeader()
@@ -283,10 +288,11 @@ fun BranchManagerApprovalsScreen() {
         }
     }
 
-    Column(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
         modifier = Modifier
             .fillMaxSize()
-            .blur(if (selectedCustomer != null) 5.dp else 0.dp)
+            .blur(if (selectedCustomer != null || loanReviewState.selectedLoan != null) 5.dp else 0.dp)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -319,8 +325,10 @@ fun BranchManagerApprovalsScreen() {
             )
         }
 
-        errorMessage?.let { ApprovalMessage(text = it, isError = true) }
-        successMessage?.let { ApprovalMessage(text = it, isError = false) }
+        if (selectedTab == 0) {
+            errorMessage?.let { ApprovalMessage(text = it, isError = true) }
+            successMessage?.let { ApprovalMessage(text = it, isError = false) }
+        }
 
         when (selectedTab) {
             0 -> OnboardingApprovalsTab(
@@ -342,7 +350,12 @@ fun BranchManagerApprovalsScreen() {
                 onRefresh = { refreshKey++ },
                 onCustomerClick = { selectedCustomer = it }
             )
-            else -> LoanApprovalsPlaceholder()
+            else -> BranchManagerLoanApprovalsTab(reviewState = loanReviewState)
+        }
+        }
+
+        if (selectedTab == 2 && loanReviewState.selectedLoan != null) {
+            BmLoanReviewOverlay(reviewState = loanReviewState)
         }
     }
 
@@ -1385,24 +1398,6 @@ private fun EmptyApprovalState(onRefresh: () -> Unit) {
             Text("No submitted onboardings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("When field officers submit customer onboarding records, they will appear here for BM approval.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = onRefresh, shape = RoundedCornerShape(16.dp)) { Text("Refresh") }
-        }
-    }
-}
-
-@Composable
-private fun LoanApprovalsPlaceholder() {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Default.FactCheck, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Text("Loan approvals", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-            Text(
-                "Loan approval workflow is reserved for the next patch. This tab is ready so BM approvals keep the agreed Onboardings | Loans structure.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
