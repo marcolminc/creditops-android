@@ -152,7 +152,6 @@ class MainActivity : ComponentActivity() {
                 Screen.ResetPassword,
                 Screen.CustomerDetails,
                 Screen.CustomerOnboarding,
-                Screen.Collections,
                 Screen.SysAdminUserDetail,
                 Screen.Notifications
             )
@@ -161,6 +160,7 @@ class MainActivity : ComponentActivity() {
                 Screen.Dashboard,
                 Screen.Customers,
                 Screen.Loans,
+                Screen.Collections,
                 Screen.Reports,
                 Screen.Profile,
                 Screen.BranchDashboard,
@@ -295,7 +295,13 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .blur(if (showConnectionLostOverlay) 8.dp else 0.dp)
+                                .blur(
+                                    when {
+                                        showConnectionLostOverlay -> 8.dp
+                                        BluetoothReceiptTransferLauncher.visible -> 4.dp
+                                        else -> 0.dp
+                                    }
+                                )
                         ) {
                         if (currentScreen == Screen.Splash) {
                             SplashScreen(onFinish = {
@@ -403,14 +409,25 @@ class MainActivity : ComponentActivity() {
                                                 }
 
                                                 Screen.Collections -> {
-                                                    IconButton(onClick = {
-                                                        fieldOfficerCollectionsSearchVisible = !fieldOfficerCollectionsSearchVisible
-                                                    }) {
-                                                        Icon(
-                                                            imageVector = if (fieldOfficerCollectionsSearchVisible) Icons.Default.Close else Icons.Default.Search,
-                                                            contentDescription = if (fieldOfficerCollectionsSearchVisible) "Close collection search" else "Search collections",
-                                                            tint = MaterialTheme.colorScheme.primary
-                                                        )
+                                                    Row {
+                                                        IconButton(onClick = {
+                                                            BluetoothReceiptTransferLauncher.openReceive()
+                                                        }) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Bluetooth,
+                                                                contentDescription = "Receive receipt by Bluetooth",
+                                                                tint = MaterialTheme.colorScheme.primary
+                                                            )
+                                                        }
+                                                        IconButton(onClick = {
+                                                            fieldOfficerCollectionsSearchVisible = !fieldOfficerCollectionsSearchVisible
+                                                        }) {
+                                                            Icon(
+                                                                imageVector = if (fieldOfficerCollectionsSearchVisible) Icons.Default.Close else Icons.Default.Search,
+                                                                contentDescription = if (fieldOfficerCollectionsSearchVisible) "Close collection search" else "Search collections",
+                                                                tint = MaterialTheme.colorScheme.primary
+                                                            )
+                                                        }
                                                     }
                                                 }
 
@@ -726,6 +743,8 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    BluetoothReceiptTransferHost()
+
                     if (showConnectionLostOverlay) {
                         ConnectionLostOverlay(
                             onRetry = checkConnectionNow,
@@ -766,14 +785,13 @@ class MainActivity : ComponentActivity() {
                     Triple(Screen.Dashboard, Icons.Default.Dashboard, "Home"),
                     Triple(Screen.Customers, Icons.Default.People, "Customers"),
                     Triple(Screen.Loans, Icons.Default.AccountBalance, "Loans"),
-                    Triple(Screen.Reports, Icons.Default.Analytics, "Reports"),
+                    Triple(Screen.Collections, Icons.Default.Payments, "Collections"),
                     Triple(Screen.Profile, Icons.Default.Person, "Profile")
                 )
             }
 
             navItems.forEach { (screen, icon, label) ->
                 val isSelected = currentScreen == screen ||
-                        (userRole != "bm" && userRole != "sys_admin" && currentScreen == Screen.Collections && screen == Screen.Dashboard) ||
                         (userRole == "sys_admin" && currentScreen == Screen.SysAdminUserDetail && screen == Screen.SysAdminUsers)
                 NavigationBarItem(
                     icon = {

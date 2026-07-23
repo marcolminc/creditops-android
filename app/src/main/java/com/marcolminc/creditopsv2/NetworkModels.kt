@@ -567,6 +567,64 @@ data class RepaymentDto(
     @SerializedName("created_at") val createdAt: String? = null
 )
 
+data class RepaymentReceiptDto(
+    @SerializedName("receipt_number") val receiptNumber: String? = null,
+    @SerializedName("verification_code") val verificationCode: String? = null,
+    @SerializedName("issued_at") val issuedAt: String? = null,
+    val repayment: RepaymentReceiptPaymentDto? = null,
+    val customer: RepaymentReceiptCustomerDto? = null,
+    val loan: RepaymentReceiptLoanDto? = null,
+    val collector: RepaymentReceiptCollectorDto? = null,
+    val branch: RepaymentReceiptOrganisationDto? = null,
+    val region: RepaymentReceiptOrganisationDto? = null
+)
+
+data class RepaymentReceiptPaymentDto(
+    val id: Int? = null,
+    @SerializedName("client_uuid") val clientUuid: String? = null,
+    @SerializedName("amount_paid") val amountPaid: Double? = null,
+    val method: String? = null,
+    val reference: String? = null,
+    @SerializedName("collected_at") val collectedAt: String? = null,
+    @SerializedName("sync_status") val syncStatus: String? = null,
+    val notes: String? = null
+)
+
+data class RepaymentReceiptCustomerDto(
+    val id: Int? = null,
+    @SerializedName("client_uuid") val clientUuid: String? = null,
+    val name: String? = null,
+    val phone: String? = null,
+    @SerializedName("business_name") val businessName: String? = null,
+    @SerializedName("business_type") val businessType: String? = null,
+    val status: String? = null
+)
+
+data class RepaymentReceiptLoanDto(
+    val id: Int? = null,
+    @SerializedName("client_uuid") val clientUuid: String? = null,
+    @SerializedName("principal_amount") val principalAmount: Double? = null,
+    @SerializedName("interest_amount") val interestAmount: Double? = null,
+    @SerializedName("total_payable") val totalPayable: Double? = null,
+    @SerializedName("total_paid_to_date") val totalPaidToDate: Double? = null,
+    @SerializedName("outstanding_balance") val outstandingBalance: Double? = null,
+    @SerializedName("repayment_cycle") val repaymentCycle: String? = null,
+    val status: String? = null
+)
+
+data class RepaymentReceiptCollectorDto(
+    val id: Int? = null,
+    val name: String? = null,
+    val phone: String? = null,
+    val role: String? = null
+)
+
+data class RepaymentReceiptOrganisationDto(
+    val id: Int? = null,
+    val name: String? = null,
+    val code: String? = null
+)
+
 // ---------- Officer targets ----------
 
 data class OfficerTargetDto(

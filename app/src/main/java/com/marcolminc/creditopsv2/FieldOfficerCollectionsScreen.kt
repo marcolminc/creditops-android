@@ -709,6 +709,9 @@ private fun CollectionEntryModal(
     var submitting by remember { mutableStateOf(false) }
     var submitError by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<CollectionResult?>(null) }
+    var receipt by remember { mutableStateOf<RepaymentReceiptDto?>(null) }
+    var receiptLoading by remember { mutableStateOf(false) }
+    var receiptError by remember { mutableStateOf<String?>(null) }
     var clientUuid by remember(target.loanId) { mutableStateOf(UUID.randomUUID().toString()) }
     var idempotencyKey by remember(target.loanId) { mutableStateOf(UUID.randomUUID().toString()) }
 
@@ -761,6 +764,34 @@ private fun CollectionEntryModal(
         if (value != null && value > 0.0) amount = value.collectionInputValue()
     }
 
+    fun loadReceipt(repaymentId: Int) {
+        val auth = sessionManager.getAuthHeader()
+        if (auth == null) {
+            receiptError = "Session expired. Sign in again to load the receipt."
+            return
+        }
+
+        receiptLoading = true
+        receiptError = null
+        scope.launch {
+            try {
+                val response = NetworkClient.api.repaymentReceipt(auth, repaymentId)
+                if (response.isSuccessful) {
+                    receipt = response.body()?.data
+                    if (receipt == null) {
+                        receiptError = "The server returned an empty receipt."
+                    }
+                } else {
+                    receiptError = collectionApiError(response.code(), response.errorBody()?.string())
+                }
+            } catch (_: Exception) {
+                receiptError = "Receipt could not load. Check your connection and try again."
+            } finally {
+                receiptLoading = false
+            }
+        }
+    }
+
     fun submit() {
         if (!canSubmit) return
         val loanId = target.loanId ?: return
@@ -789,11 +820,14 @@ private fun CollectionEntryModal(
                     )
                 )
                 if (response.isSuccessful) {
+                    val repayment = response.body()?.data
                     result = CollectionResult(
-                        repayment = response.body()?.data,
+                        repayment = repayment,
                         amount = amountValue ?: 0.0,
                         allocations = parseInstallmentAllocation(response.body()?.meta)
                     )
+                    repayment?.id?.let { loadReceipt(it) }
+                        ?: run { receiptError = "Payment was recorded, but its receipt reference was not returned." }
                     onRecorded()
                 } else {
                     submitError = collectionApiError(response.code(), response.errorBody()?.string())
@@ -887,6 +921,16 @@ private fun CollectionEntryModal(
 
                     if (result != null) {
                         item { CollectionSuccessCard(result!!) }
+                        item {
+                            when {
+                                receiptLoading -> RepaymentReceiptLoadingCard()
+                                receipt != null -> RepaymentReceiptPreviewCard(receipt!!)
+                                else -> RepaymentReceiptErrorCard(
+                                    message = receiptError ?: "Receipt is not available yet.",
+                                    onRetry = result?.repayment?.id?.let { id -> { loadReceipt(id) } }
+                                )
+                            }
+                        }
                     } else {
                         item {
                             OutlinedTextField(

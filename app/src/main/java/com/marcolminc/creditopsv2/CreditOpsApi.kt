@@ -211,6 +211,12 @@ interface CreditOpsApi {
         @Body request: RepaymentRequest
     ): Response<ApiDataResponse<RepaymentDto>>
 
+    @GET("repayments/{repayment}/receipt")
+    suspend fun repaymentReceipt(
+        @Header("Authorization") authorization: String,
+        @Path("repayment") repaymentId: Int
+    ): Response<ApiDataResponse<RepaymentReceiptDto>>
+
     @GET("dashboard/overview")
     suspend fun dashboardOverview(
         @Header("Authorization") authorization: String
